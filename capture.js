@@ -8,7 +8,7 @@ export function setupCapture({ camera, overlay, render, setReview, notify }) {
   const shutter = el('shutter'), flip = el('switch'), hint = el('instruction');
   const photo = el('photo'), clip = el('clip'), share = el('share');
   const canRecord = typeof MediaRecorder !== 'undefined' && typeof HTMLCanvasElement.prototype.captureStream === 'function';
-  const idleHint = canRecord ? 'Toc� para foto � Manten� para video' : 'Toc� para sacar una foto';
+  const idleHint = canRecord ? 'Tocá para foto · Mantené para video' : 'Tocá para sacar una foto';
   hint.textContent = idleHint;
   const output = document.createElement('canvas');
   output.width = 720; output.height = 1280;
@@ -35,7 +35,7 @@ export function setupCapture({ camera, overlay, render, setReview, notify }) {
   }
 
   function show(blob, isVideo) {
-    if (!blob?.size) throw new Error('La captura qued� vac�a. Volv� a intentar.');
+    if (!blob?.size) throw new Error('La captura quedó vacía. Volvé a intentar.');
     const ext = isVideo ? (blob.type.includes('mp4') ? 'mp4' : 'webm') : 'png';
     file = new File([blob], 'CA7ORCE-' + Date.now() + '.' + ext, { type: blob.type });
     url = URL.createObjectURL(file);
@@ -84,7 +84,7 @@ export function setupCapture({ camera, overlay, render, setReview, notify }) {
       recorder.ondataavailable = event => { if (event.data.size) chunks.push(event.data); };
       recorder.onerror = () => {
         current.discard = true;
-        notify('No se pudo grabar el video. Volv� a intentar.');
+        notify('No se pudo grabar el video. Volvé a intentar.');
         stopRecording(true);
       };
       recorder.onstop = () => {
@@ -107,7 +107,7 @@ export function setupCapture({ camera, overlay, render, setReview, notify }) {
       stream?.getTracks().forEach(track => track.stop());
       press = null;
       resetControls();
-      notify('Este navegador no pudo iniciar el video. Pod�s sacar una foto.');
+      notify('Este navegador no pudo iniciar el video. Podés sacar una foto.');
     }
   }
 
@@ -152,7 +152,7 @@ export function setupCapture({ camera, overlay, render, setReview, notify }) {
   };
   share.onclick = async () => {
     try { await navigator.share({ files: [file] }); }
-    catch (e) { if (e.name !== 'AbortError') notify('No se pudo compartir. Pod�s guardar el archivo.'); }
+    catch (e) { if (e.name !== 'AbortError') notify('No se pudo compartir. Podés guardar el archivo.'); }
   };
   el('again').onclick = () => {
     clip.pause(); clip.removeAttribute('src'); clip.load(); photo.removeAttribute('src');
@@ -167,7 +167,7 @@ export function setupCapture({ camera, overlay, render, setReview, notify }) {
     compose();
     const elapsed = Math.max(0, now - started);
     shutter.style.setProperty('--progress', Math.min(1, elapsed / LIMIT) + 'turn');
-    hint.textContent = 'Grabando � ' + Math.max(0, Math.ceil((LIMIT - elapsed) / 1000)) + ' s';
+    hint.textContent = 'Grabando · ' + Math.max(0, Math.ceil((LIMIT - elapsed) / 1000)) + ' s';
     if (elapsed >= LIMIT) stopRecording();
   };
 }

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#101014">
-  <title>CA7ORCE � Filtro Pir�mide</title>
+  <title>CA7ORCE · Filtro Pirámide</title>
   <link rel="stylesheet" href="filtro.css">
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
@@ -12,27 +12,27 @@
   <script type="module" src="app.js"></script>
 </head>
 <body>
-  <main id="stage" aria-label="Filtro Pir�mide de CA7ORCE">
-    <video id="camera" autoplay muted playsinline></video>
-    <canvas id="overlay" aria-hidden="true"></canvas>
+  <main id="stage" aria-label="Filtro Pirámide de CA7ORCE">
+    <video id="camera" autoplay muted playsinline hidden></video>
+    <canvas id="overlay" aria-hidden="true" hidden></canvas>
     <section id="intro" aria-labelledby="title">
-      <header><p>Filtro Pir�mide</p><h1 id="title">CA7ORCE</h1></header>
-      <footer><button id="start" class="primary">Activar c�mara</button>
+      <header><p>Filtro Pirámide</p><h1 id="title">CA7ORCE</h1></header>
+      <footer><button id="start" class="primary">Activar cámara</button>
         <p>La imagen se procesa en tu dispositivo.</p></footer>
     </section>
     <section id="live" aria-label="Captura" hidden>
-      <span id="tracking" class="badge">Mir� a c�mara</span>
+      <span id="tracking" class="badge">Mirá a cámara</span>
       <div class="dock"><p id="instruction"></p>
         <div class="buttons">
           <button id="shutter" aria-label="Capturar" aria-describedby="instruction"><span></span></button>
-          <button id="switch" aria-label="Cambiar c�mara" title="Cambiar c�mara">
+          <button id="switch" aria-label="Cambiar cámara" title="Cambiar cámara">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10a8 8 0 0 1 14-5l3 3m0-5v5h-5M21 14a8 8 0 0 1-14 5l-3-3m0 5v-5h5"/></svg>
           </button>
         </div>
       </div>
     </section>
     <section id="review" aria-label="Vista previa de la captura" hidden>
-      <img id="photo" alt="Foto con el filtro Pir�mide" hidden>
+      <img id="photo" alt="Foto con el filtro Pirámide" hidden>
       <video id="clip" playsinline controls loop hidden></video>
       <div class="actions">
         <button id="share" class="primary">Compartir</button>

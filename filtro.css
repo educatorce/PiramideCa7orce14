@@ -7,7 +7,7 @@ body { margin: 0; height: 100vh; height: 100dvh; display: grid; place-items: cen
 #camera, #photo, #clip { object-fit: cover; }
 #camera.mirror { transform: scaleX(-1); }
 #overlay { pointer-events: none; }
-#intro { text-align: center; display: flex; flex-direction: column; justify-content: space-between; padding: 8% 7%; background: linear-gradient(0deg,#151319 1%,transparent 23%); }
+#intro { text-align: center; display: flex; flex-direction: column; justify-content: center; gap: 2rem; padding: 8% 7%; }
 #intro p { margin: 0; }
 #intro header p { text-transform: uppercase; letter-spacing: .22em; font-size: 12px; }
 h1 { font: 900 clamp(32px, min(17vw, 9vh), 88px)/.98 "Arial Black", Inter, sans-serif; letter-spacing: -.075em; margin: .13em 0; }

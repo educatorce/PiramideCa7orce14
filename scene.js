@@ -66,19 +66,12 @@ function setup(renderer, model, canvas, video) {
   point.position.set(-.6, .4, 1.2);
   scene.add(key, fill, point, new THREE.AmbientLight(0x8899aa, .25));
 
-  // A sculpted bust wears the same mask as the live camera during the intro.
-  const outline = [[.66,-1.04],[.68,-.91],[.64,-.81],[.56,-.75],[.30,-.66],
-    [.15,-.57],[.12,-.45],[.115,-.28],[.15,-.20],[.17,-.08],[.15,.04],[.01,.12]];
-  const bust = new THREE.Mesh(
-    new THREE.LatheGeometry(outline.map(([r,y]) => new THREE.Vector2(r,y)), 64),
-    new THREE.MeshStandardMaterial({ color: 0x65596e, metalness: .28, roughness: .58 })
-  );
-  scene.add(bust);
-  let target = null, smoothed = null, intro = true, w = 0, h = 0, previous = 0;
-  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
-  function reset() { target = null; smoothed = null; mask.visible = intro; }
+  mask.visible = false;
+  let target = null, smoothed = null, w = 0, h = 0, previous = 0;
+  function reset() { target = null; smoothed = null; mask.visible = false; }
   const observer = new ResizeObserver(() => {
     w = canvas.clientWidth; h = canvas.clientHeight;
+    if (!w || !h) return;
     renderer.setSize(w, h, false);
     Object.assign(camera, { left: -w/2, right: w/2, top: h/2, bottom: -h/2 });
     camera.updateProjectionMatrix();
@@ -86,16 +79,7 @@ function setup(renderer, model, canvas, video) {
   });
   observer.observe(canvas);
   function render(now) {
-    if (intro) {
-      const t = reducedMotion.matches ? .65 : now / 1150;
-      mask.visible = true;
-      mask.scale.setScalar(w * .54);
-      mask.position.set(0,h * .035,0);
-      mask.rotation.set(0, Math.sin(t) * .46, Math.sin(t * .5) * .045);
-      bust.position.set(0,h * .035,-w * .12);
-      bust.scale.set(w * .75,w * .75,w * .49);
-      bust.rotation.y = Math.sin(t) * .16;
-    } else if (target) {
+    if (target) {
       const blend = 1 - Math.exp(-Math.max(0, now - previous) / 28);
       if (!smoothed) smoothed = { ...target };
       for (const k of Object.keys(target)) smoothed[k] += (target[k] - smoothed[k]) * blend;
@@ -108,8 +92,6 @@ function setup(renderer, model, canvas, video) {
     renderer.render(scene, camera);
   }
   return {
-    intro() { intro = true; bust.visible = true; reset(); },
-    live() { intro = false; bust.visible = false; reset(); },
     reset, render,
     track(points, mirrored) {
       if (!points || !video.videoWidth || !w || !h) return reset();

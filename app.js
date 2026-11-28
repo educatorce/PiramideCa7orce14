@@ -5,6 +5,7 @@ const el = id => document.getElementById(id);
 const camera = el('camera'), overlay = el('overlay'), start = el('start');
 let scenePromise, scene, mesh, active = false, reviewing = false, busy = false;
 let generation = 0, submittedGeneration = -1, lastTime = -1, facing = 'user';
+let frameId;
 let noticeTimer;
 function notify(message, temporary = false) {
   clearTimeout(noticeTimer);
@@ -20,6 +21,7 @@ function resetTracking() {
 }
 function closeCamera() {
   active = false;
+  cancelAnimationFrame(frameId);
   resetTracking();
   camera.srcObject?.getTracks().forEach(track => track.stop());
   camera.srcObject = null;
@@ -37,7 +39,6 @@ function getScene() {
   if (!scenePromise) {
     scenePromise = createScene(overlay, camera).then(value => {
       scene = value;
-      requestAnimationFrame(frame);
       return value;
     }).catch(error => { scenePromise = null; throw error; });
   }
@@ -59,7 +60,7 @@ function getDetector() {
   return mesh;
 }
 function frame(now) {
-  requestAnimationFrame(frame);
+  frameId = requestAnimationFrame(frame);
   if (document.hidden || reviewing) return;
   if (active && !busy && camera.readyState >= 2 && camera.currentTime !== lastTime) {
     busy = true;
@@ -71,7 +72,7 @@ function frame(now) {
       closeCamera();
       mesh = null;
       Promise.resolve(detector.close()).catch(() => {});
-      showIntro('No se pudo cargar el seguimiento facial. Revis� tu conexi�n y volv� a intentar.');
+      showIntro('No se pudo cargar el seguimiento facial. Revisá tu conexión y volvé a intentar.');
     }).finally(() => { busy = false; });
   }
   scene.render(now);
@@ -89,16 +90,17 @@ async function openCamera(mode) {
   try { await camera.play(); }
   catch (error) { closeCamera(); throw error; }
   active = true;
+  frameId = requestAnimationFrame(frame);
 }
 function showIntro(message) {
-  scene?.intro();
+  camera.hidden = overlay.hidden = true;
   el('live').hidden = true;
   el('intro').hidden = false;
-  start.disabled = false; start.textContent = 'Activar c�mara';
+  start.disabled = false; start.textContent = 'Activar cámara';
   notify(message);
 }
 start.onclick = async () => {
-  start.disabled = true; start.textContent = 'Activando.'; notify('');
+  start.disabled = true; start.textContent = 'Activando…'; notify('');
   let openingCamera = false;
   try {
     await getScene();
@@ -106,14 +108,14 @@ start.onclick = async () => {
     openingCamera = true;
     if (!navigator.mediaDevices?.getUserMedia) throw new Error('Unavailable');
     await openCamera(facing);
-    scene.live();
+    camera.hidden = overlay.hidden = false;
     el('intro').hidden = true; el('live').hidden = false;
     el('shutter').focus();
   } catch (error) {
     closeCamera();
-    const message = !openingCamera ? 'No se pudo cargar el filtro. Revis� tu conexi�n y volv� a intentar.'
-      : error.name === 'NotAllowedError' ? 'Para activar el filtro, permit� el acceso a la c�mara en tu navegador.'
-      : 'No se pudo abrir la c�mara. Revis� que est� disponible y volv� a intentar.';
+    const message = !openingCamera ? 'No se pudo cargar el filtro. Revisá tu conexión y volvé a intentar.'
+      : error.name === 'NotAllowedError' ? 'Para activar el filtro, permití el acceso a la cámara en tu navegador.'
+      : 'No se pudo abrir la cámara. Revisá que esté disponible y volvé a intentar.';
     showIntro(message);
   }
 };
@@ -123,11 +125,10 @@ el('switch').onclick = async () => {
   notify('');
   try {
     await openCamera(previous === 'user' ? 'environment' : 'user');
-    if (facing === previous) notify('Solo se encontr� esta c�mara.', true);
+    if (facing === previous) notify('Solo se encontró esta cámara.', true);
   } catch {
-    try { await openCamera(previous); notify('No se pudo cambiar de c�mara.', true); }
-    catch { closeCamera(); showIntro('Se perdi� la c�mara. Volv� a activarla.'); }
+    try { await openCamera(previous); notify('No se pudo cambiar de cámara.', true); }
+    catch { closeCamera(); showIntro('Se perdió la cámara. Volvé a activarla.'); }
   } finally { el('switch').disabled = el('shutter').disabled = false; }
 };
-getScene().catch(() => notify('No se pudo cargar la vista previa. Toc� Activar c�mara para reintentar.'));
 
