@@ -5,6 +5,10 @@ const el = id => document.getElementById(id);
 const camera = el('camera'), overlay = el('overlay'), start = el('start');
 let scenePromise, scene, mesh, active = false, reviewing = false, busy = false;
 let generation = 0, submittedGeneration = -1, lastTime = -1, facing = 'user';
+const mobile = matchMedia('(pointer: coarse)').matches;
+const detectorInput = mobile ? document.createElement('canvas') : null;
+const detectorContext = detectorInput?.getContext('2d', { alpha: false });
+let lastRender = -Infinity, nextDetection = 0, detectorCost = 40;
 let frameId;
 let noticeTimer;
 function notify(message, temporary = false) {
@@ -16,6 +20,8 @@ function notify(message, temporary = false) {
 function resetTracking() {
   generation++;
   lastTime = -1;
+  nextDetection = 0;
+  lastRender = -Infinity;
   scene?.reset();
   el('tracking').hidden = false;
 }
@@ -62,18 +68,38 @@ function getDetector() {
 function frame(now) {
   frameId = requestAnimationFrame(frame);
   if (document.hidden || reviewing) return;
-  if (active && !busy && camera.readyState >= 2 && camera.currentTime !== lastTime) {
+  if (mobile && now - lastRender < 1000 / 30 - 1) return;
+  lastRender = now;
+  if (active && now >= nextDetection && !busy && camera.readyState >= 2 && camera.currentTime !== lastTime) {
     busy = true;
     submittedGeneration = generation;
     lastTime = camera.currentTime;
     const detector = mesh;
-    detector.send({ image: camera }).catch(() => {
+    let input = camera;
+    if (detectorContext && camera.videoWidth && camera.videoHeight) {
+      const ratio = Math.min(1, 480 / Math.max(camera.videoWidth, camera.videoHeight));
+      const w = Math.max(1, Math.round(camera.videoWidth * ratio));
+      const h = Math.max(1, Math.round(camera.videoHeight * ratio));
+      if (detectorInput.width !== w || detectorInput.height !== h) {
+        detectorInput.width = w; detectorInput.height = h;
+      }
+      detectorContext.drawImage(camera, 0, 0, w, h);
+      input = detectorInput;
+    }
+    const started = performance.now();
+    detector.send({ image: input }).catch(() => {
       if (submittedGeneration !== generation) return;
       closeCamera();
       mesh = null;
       Promise.resolve(detector.close()).catch(() => {});
       showIntro('No se pudo cargar el seguimiento facial. Revisá tu conexión y volvé a intentar.');
-    }).finally(() => { busy = false; });
+    }).finally(() => {
+      busy = false;
+      if (mobile && submittedGeneration === generation) {
+        detectorCost = .8 * detectorCost + .2 * (performance.now() - started);
+        nextDetection = started + Math.max(50, Math.min(150, detectorCost * 1.35));
+      }
+    });
   }
   scene.render(now);
   afterRender(now);

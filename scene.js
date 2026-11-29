@@ -32,7 +32,7 @@ function pose(points, video, w, h, mirrored) {
   const width = Math.max(Math.abs(right.x - left.x), height * .78);
   const cx = .7 * (left.x + right.x) / 2 + .3 * forehead.x;
   const outline = HEAD_OUTLINE.map(local);
-  const base = Math.min(chin.y, ...outline.map(p => p.y)) - height * .015;
+  const base = Math.min(chin.y, ...outline.map(p => p.y)) - height * .13;
   // FaceMesh ends at the skin. Reserve space beyond the temples and above the forehead.
   for (const side of [-1, 1]) {
     outline.push({ x: cx + side * width * .64, y: chin.y + height * .72 },
@@ -84,14 +84,25 @@ function irisDirection(points, video, mirrored) {
   return count ? { x: (mirrored ? -1 : 1)*4*x/count, y: 6*y/count } : null;
 }
 
-function bothEyesClosed(points, video, wasClosed) {
-  const threshold = wasClosed ? .22 : .16;
-  return eyeOpening(points, video, 33, 133, 159, 145) < threshold &&
-    eyeOpening(points, video, 362, 263, 386, 374) < threshold;
+function expressiveOpening(left, right, samples) {
+  // A wink or blink must not lower the reference for a relaxed pair of eyes.
+  if (!Number.isFinite(left + right) || Math.min(left, right) < .19 ||
+      Math.min(left, right) < .63 * Math.max(left, right)) return 0;
+  const gap = (left + right) / 2;
+  if (samples.length < 9) {
+    samples.push(gap);
+    samples.sort((a, b) => a - b);
+    return 0;
+  }
+  // Follow a more relaxed posture slowly. Holding the eyes wide must not
+  // redefine their resting position.
+  const reference = samples[4];
+  if (gap > reference * .72 && gap < reference * 1.10) samples[4] += .04 * (gap - reference);
+  return THREE.MathUtils.clamp((gap / reference - 1.12) / .40, 0, 1);
 }
 
 export async function createScene(canvas, video) {
-  const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
+  const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: !matchMedia('(pointer: coarse)').matches });
   try {
     return setup(renderer, createPyramid(renderer.capabilities.getMaxAnisotropy()), canvas, video);
   } catch (error) {
@@ -101,7 +112,7 @@ export async function createScene(canvas, video) {
 }
 
 function setup(renderer, pyramid, canvas, video) {
-  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, matchMedia('(pointer: coarse)').matches ? 1 : 2));
   renderer.outputEncoding = THREE.sRGBEncoding;
   const scene = new THREE.Scene();
   const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, .1, 3000);
@@ -119,11 +130,14 @@ function setup(renderer, pyramid, canvas, video) {
 
   mask.visible = false;
   let target = null, smoothed = null, w = 0, h = 0, previous = 0;
-  const aperture = document.getElementById('aperture');
+  const restingSamples = [];
+  let opening = 0;
   let gaze = null, closed = false;
   function reset() {
     target = smoothed = null;
     closed = false;
+    restingSamples.length = 0;
+    opening = 0;
     gaze = null;
     pyramid.resetEye();
     mask.visible = false;
@@ -146,7 +160,7 @@ function setup(renderer, pyramid, canvas, video) {
       mask.scale.setScalar(smoothed.scale);
       mask.position.set(smoothed.x,smoothed.y,0);
       mask.rotation.set(0,smoothed.yaw,smoothed.roll,'ZXY');
-      pyramid.updateEye(Math.max(0, now - previous) / 1000, camera.position, closed, gaze, Number(aperture.value));
+      pyramid.updateEye(Math.max(0, now - previous) / 1000, camera.position, closed, gaze, opening);
     }
     previous = now;
     renderer.render(scene, camera);
@@ -155,7 +169,11 @@ function setup(renderer, pyramid, canvas, video) {
     reset, render,
     track(points, mirrored) {
       if (!points || !video.videoWidth || !w || !h) return reset();
-      closed = bothEyesClosed(points, video, closed);
+      const left = eyeOpening(points, video, 33, 133, 159, 145);
+      const right = eyeOpening(points, video, 362, 263, 386, 374);
+      const threshold = closed ? .22 : .16;
+      closed = left < threshold && right < threshold;
+      opening = expressiveOpening(left, right, restingSamples);
       if (!closed) gaze = irisDirection(points, video, mirrored);
       target = pose(points, video, w, h, mirrored);
     }

@@ -48,14 +48,14 @@ export function createPyramid(maxAnisotropy) {
   const EY = 8.58;                                          // altura del centro del ojo sobre el suelo
   const SX = 1.7, SY = 1.7, SZ = 1.7, ZC0 = -0.3;          // el globo es una esfera (el párpado puede girar a su alrededor sin atravesarlo)
   const eyeG = new THREE.Group();
-  const ballM = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 32), new THREE.MeshStandardMaterial({ color: 0xf4f4f0, roughness: 0.3 }));
+  const ballM = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 20), new THREE.MeshStandardMaterial({ color: 0xf4f4f0, roughness: 0.3 }));
   ballM.scale.set(SX, SY, SZ); ballM.position.z = ZC0; eyeG.add(ballM);
   // pupila: un abultamiento oscuro sobre la superficie del globo, mirando hacia el frente
   const dir = new THREE.Vector3(0, 0, 1);
   const pP = new THREE.Vector3(SX * dir.x, SY * dir.y, SZ * dir.z + ZC0);
   const pN = new THREE.Vector3(dir.x / SX, dir.y / SY, dir.z / SZ).normalize();
   const pupil = new THREE.Group();
-  const pm = new THREE.Mesh(new THREE.SphereGeometry(0.6, 32, 16), new THREE.MeshStandardMaterial({ color: 0x15171c, roughness: 0.25 }));
+  const pm = new THREE.Mesh(new THREE.SphereGeometry(0.6, 24, 12), new THREE.MeshStandardMaterial({ color: 0x15171c, roughness: 0.25 }));
   pm.scale.z = 0.3; pupil.add(pm);
   const glint = new THREE.Mesh(new THREE.SphereGeometry(0.1, 12, 8), new THREE.MeshBasicMaterial({ color: 0xffffff }));
   glint.position.set(-0.2, -0.22, 0.14)   /* en la mitad baja de la pupila: la alta queda bajo el párpado */; pupil.add(glint);
@@ -66,14 +66,14 @@ export function createPyramid(maxAnisotropy) {
   const lidTex = brick.clone(); lidTex.needsUpdate = true; lidTex.repeat.set(6, 3);
   const TH = 105 * Math.PI / 180, TILT = 15 * Math.PI / 180;   // TH - TILT = 90°: el borde del párpado pasa justo por el centro de la pupila
   const radius = SX * 1.12;
-  const segments = 64, rows = 72;
+  const segments = 36, rows = 60;
   const lidGeo = new THREE.SphereGeometry(radius, segments, rows);
   const lid = new THREE.Mesh(lidGeo, new THREE.MeshStandardMaterial({ map: lidTex, roughness: .95, side: THREE.DoubleSide }));
   const lidG = new THREE.Group();
   lidG.position.z = ZC0;
   eyeG.add(lidG);
   lidG.add(lid);
-  const rim = new THREE.Mesh(new THREE.TorusGeometry(1, .09 / radius, 8, 96),
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(1, .09 / radius, 6, 48),
     new THREE.MeshStandardMaterial({ color: 0x2f628f, roughness: .9 }));
   rim.rotation.x = Math.PI / 2;
   lidG.add(rim);
@@ -83,7 +83,7 @@ export function createPyramid(maxAnisotropy) {
   grp.add(eyeG);
   // La pupila sigue al usuario (con suavizado); el resto del ojo queda fijo
   const look = new THREE.Vector3(0, 0, 1), tgt = new THREE.Vector3(), eyeC = new THREE.Vector3(0, 0, ZC0), zAxis = new THREE.Vector3(0, 0, 1);
-  let closure = 0;
+  let closure = 0, lift = 0;
   function updateEye(dt, target, closed, gaze = null, aperture = 0) {
     eyeG.updateWorldMatrix(true, false);
     tgt.copy(target); eyeG.worldToLocal(tgt).sub(eyeC).normalize();
@@ -98,7 +98,8 @@ export function createPyramid(maxAnisotropy) {
     const goal = closed ? 1 : 0;
     closure = THREE.MathUtils.lerp(closure, goal, 1 - Math.exp(-dt / (closed ? .019 : .036)));
     if (Math.abs(closure - goal) < .005) closure = goal;
-    const row = Math.round(THREE.MathUtils.lerp(TH / Math.PI - aperture * .25, 1, closure) * rows);
+    lift = THREE.MathUtils.lerp(lift, aperture, 1 - Math.exp(-dt / .05));
+    const row = Math.round(THREE.MathUtils.lerp(TH / Math.PI - lift * .067, 1, closure) * rows);
     // SphereGeometry indices are ordered from the upper pole downwards.
     lidGeo.setDrawRange(0, row === rows ? lidGeo.index.count : segments * (6 * row - 3));
     const angle = Math.PI * row / rows;
@@ -114,7 +115,7 @@ export function createPyramid(maxAnisotropy) {
 
   grp.scale.setScalar(1 / (2 * B));
   function resetEye() {
-    closure = 0;
+    closure = lift = 0;
     look.set(0, 0, 1);
   }
   return { model: grp, updateEye, resetEye };
