@@ -25,32 +25,42 @@ function pose(points, video, w, h, mirrored) {
     return { x: cos * p.x + sin * p.y, y: cos * p.y - sin * p.x };
   }
   const da = Math.hypot(nose.x-a.x,nose.y-a.y), db = Math.hypot(nose.x-b.x,nose.y-b.y);
-  const yaw = THREE.MathUtils.clamp(-sign * 2 * (db-da) / Math.max(da+db,.001), -.5, .5);
+  const depth = (a,b) => (points[a].z - points[b].z) * frame.width;
+  const cheekDepth = depth(454,234);
+  const foreheadDepth = depth(152,10);
+  const yawEstimate = -sign * 2 * (db-da) / Math.max(da+db,.001);
   const left = local(234), right = local(454), chin = local(152), forehead = local(10);
   const height = Math.max(1, forehead.y - chin.y);
   // The cheeks approach each other in profile. Face height stays a useful size reference.
   const width = Math.max(Math.abs(right.x - left.x), height * .78);
-  const cx = .7 * (left.x + right.x) / 2 + .3 * forehead.x;
+  const yaw = Number.isFinite(cheekDepth) ? sign * Math.atan2(cheekDepth, Math.max(1,Math.abs(right.x-left.x))) : yawEstimate;
+  const pitch = Number.isFinite(foreheadDepth) ? Math.atan2(foreheadDepth, height) : 0;
+  // The facial landmarks move towards the nose in profile. The skull extends behind them.
+  const skullOffset = -Math.sin(yaw) * width * .44;
+  const cx = skullOffset + .7 * (left.x + right.x) / 2 + .3 * forehead.x;
   const outline = HEAD_OUTLINE.map(local);
   const base = Math.min(chin.y, ...outline.map(p => p.y)) - height * .13;
   // FaceMesh ends at the skin. Reserve space beyond the temples and above the forehead.
   for (const side of [-1, 1]) {
-    outline.push({ x: cx + side * width * .64, y: chin.y + height * .72 },
-      { x: cx + side * width * .54, y: chin.y + height * 1.10 },
-      { x: cx + side * width * .30, y: chin.y + height * 1.27 });
+    const hairCenter = cx + (side * skullOffset < 0 ? -skullOffset : 0);
+    outline.push({ x: hairCenter + side * width * (.64 + .20*Math.abs(Math.sin(yaw))), y: chin.y + height * .72 },
+      { x: hairCenter + side * width * (.54 + .18*Math.abs(Math.sin(yaw))), y: chin.y + height * 1.10 },
+      { x: hairCenter + side * width * .30, y: chin.y + height * 1.27 });
   }
-  const edge = pyramidProfile(yaw);
-  const half = (edge.right - edge.left) / 2;
-  const mid = (edge.left + edge.right) / 2;
-  const slopeL = (edge.tip - edge.left) / edge.height;
-  const slopeR = (edge.tip - edge.right) / edge.height;
+  outline.push({ x: chin.x, y: base });
+  const { hull, pivotY } = pyramidProfile(yaw,pitch);
+  const anchorY = base + .72 * height;
   let scale = width * MASK_WIDTH_IN_FACE_WIDTHS;
-  for (const p of outline) {
-    const x = p.x - cx, y = p.y - base;
-    scale = Math.max(scale, (slopeL*y - x) / half, (x - slopeR*y) / half);
+  // Fit the skull and chin inside every projected edge, including the tilted base.
+  for (let i=0; i<hull.length; i++) {
+    const a=hull[i], b=hull[(i+1)%hull.length];
+    const nx=b[1]-a[1], ny=a[0]-b[0];
+    const support=nx*a[0] + ny*(a[1]-pivotY);
+    if (support <= 1e-8) continue;
+    for (const p of outline) scale=Math.max(scale,(nx*(p.x-cx)+ny*(p.y-anchorY))/support);
   }
-  const px = cx - mid * scale, py = base - edge.base * scale;
-  return { x: cos*px - sin*py, y: sin*px + cos*py, scale, roll, yaw };
+  const py = anchorY - pivotY * scale;
+  return { x: cos*cx - sin*py, y: sin*cx + cos*py, scale, roll, yaw, pitch };
 }
 
 // Project the lid gap onto the perpendicular to the eye corners, in video pixels.
@@ -126,7 +136,9 @@ function setup(renderer, pyramid, canvas, video) {
   fill.position.set(-2, -1, 2);
   const point = new THREE.PointLight(0xffffff, 1.2, 0, 2);
   point.position.set(-.6, .4, 1.2);
-  scene.add(key, fill, point, new THREE.AmbientLight(0x8899aa, .25));
+  const undersideLight = new THREE.DirectionalLight(0xffffff, .95);
+  undersideLight.position.set(0, -1, 0);
+  scene.add(key, fill, point, undersideLight, new THREE.AmbientLight(0x8899aa, .25));
 
   mask.visible = false;
   let target = null, smoothed = null, w = 0, h = 0, previous = 0;
@@ -159,7 +171,12 @@ function setup(renderer, pyramid, canvas, video) {
       mask.visible = true;
       mask.scale.setScalar(smoothed.scale);
       mask.position.set(smoothed.x,smoothed.y,0);
-      mask.rotation.set(0,smoothed.yaw,smoothed.roll,'ZXY');
+      mask.rotation.set(smoothed.pitch,smoothed.yaw,smoothed.roll,'ZXY');
+      camera.position.z = Math.max(1000, smoothed.scale);
+      if (camera.far < 2.5 * camera.position.z) {
+        camera.far = 3 * camera.position.z;
+        camera.updateProjectionMatrix();
+      }
       pyramid.updateEye(Math.max(0, now - previous) / 1000, camera.position, closed, gaze, opening);
     }
     previous = now;

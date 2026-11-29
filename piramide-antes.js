@@ -1,10 +1,27 @@
 // Adapted from the exterior pyramid in Antes De (js/piramide.js).
 const B = 12.65, H = 18.7;
 
-export function pyramidProfile(yaw) {
-  // An orthographic projection of the square base, normalized to unit width.
-  const half = (Math.abs(Math.cos(yaw)) + Math.abs(Math.sin(yaw))) / 2;
-  return { left: -half, right: half, tip: 0, height: H / (2 * B), base: 0 };
+// Project the five shell vertices after yaw and pitch (roll is handled by the caller).
+export function pyramidProfile(yaw, pitch) {
+  const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
+  const height = H / (2 * B);
+  const vertices = [[0, height * cp]];
+  for (const x of [-.5, .5]) for (const z of [-.5, .5]) {
+    vertices.push([cy*x + sy*z, sp*(sy*x - cy*z)]);
+  }
+  vertices.sort((a,b) => a[0]-b[0] || a[1]-b[1]);
+  function append(chain, p) {
+    while (chain.length >= 2) {
+      const a = chain[chain.length-2], b = chain[chain.length-1];
+      if ((b[0]-a[0])*(p[1]-a[1]) > (b[1]-a[1])*(p[0]-a[0])) break;
+      chain.pop();
+    }
+    chain.push(p);
+  }
+  const lower = [], upper = [];
+  for (const p of vertices) append(lower,p);
+  for (let i=vertices.length-1; i>=0; i--) append(upper,vertices[i]);
+  return { hull: lower.slice(0,-1).concat(upper.slice(0,-1)), pivotY: height * cp / 3 };
 }
 
 export function createPyramid(maxAnisotropy) {
@@ -38,6 +55,10 @@ export function createPyramid(maxAnisotropy) {
     for (const i of order) { pos.push(...P[i]); uv.push(V[i][0] / 6, V[i][1] * L / H / 6); }
   }
   for (const face of ['front', 'back', 'right', 'left']) tri(face, [-B, 0], [B, 0], [0, H]);
+  // Winding points downwards so the underside is visible when the head tilts back.
+  for (const [x,z] of [[-B,-B],[B,-B],[B,B],[-B,-B],[B,B],[-B,B]]) {
+    pos.push(x,0,z); uv.push(x/6,z/6);
+  }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
