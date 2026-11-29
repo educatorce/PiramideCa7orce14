@@ -1,3 +1,5 @@
+import { createPyramid, pyramidProfile } from './piramide-antes.js';
+
 const MASK_WIDTH_IN_FACE_WIDTHS = 1.95;
 
 export function cover(vw, vh, w, h) {
@@ -8,7 +10,7 @@ export function cover(vw, vh, w, h) {
 
 const HEAD_OUTLINE = [10, 338, 284, 389, 454, 361, 397, 379, 152, 150, 172, 132, 234, 162, 54, 109];
 
-function pose(points, video, w, h, mirrored, profile) {
+function pose(points, video, w, h, mirrored) {
   const frame = cover(video.videoWidth, video.videoHeight, w, h);
   const sign = mirrored ? -1 : 1;
   function screen(i) {
@@ -37,7 +39,7 @@ function pose(points, video, w, h, mirrored, profile) {
       { x: cx + side * width * .44, y: chin.y + height * .97 },
       { x: cx + side * width * .20, y: chin.y + height * 1.12 });
   }
-  const edge = profile(yaw);
+  const edge = pyramidProfile(yaw);
   const half = (edge.right - edge.left) / 2;
   const mid = (edge.left + edge.right) / 2;
   const slopeL = (edge.tip - edge.left) / edge.height;
@@ -51,79 +53,41 @@ function pose(points, video, w, h, mirrored, profile) {
   return { x: cos*px - sin*py, y: sin*px + cos*py, scale, roll, yaw };
 }
 
-// Use the model's own projected sides to fit the head for each yaw angle.
-function maskProfile(meshes, bounds, width, center) {
-  const lower = bounds.min.y + .06 * (bounds.max.y - bounds.min.y);
-  const rim = [];
-  let tip;
-  for (const [part, vertices] of meshes) {
-    const index = part.geometry.index;
-    for (const p of vertices) if (!tip || p.y > tip.y) tip = p;
-    const count = index ? index.count : vertices.length;
-    for (let i = 0; i < count; i += 3) {
-      for (let j = 0; j < 3; j++) {
-        const a = i + j, b = i + (j + 1) % 3;
-        const p = vertices[index ? index.getX(a) : a], q = vertices[index ? index.getX(b) : b];
-        if ((p.y < lower) === (q.y < lower)) continue;
-        rim.push(p.clone().lerp(q, (lower - p.y) / (q.y - p.y)));
-      }
-    }
-  }
-  return yaw => {
-    const cos = Math.cos(yaw), sin = Math.sin(yaw);
-    const project = p => ((p.x-center.x)*cos + (p.z-center.z)*sin) / width;
-    let left = Infinity, right = -Infinity;
-    for (const p of rim) {
-      const x = project(p);
-      left = Math.min(left, x); right = Math.max(right, x);
-    }
-    return { left, right, tip: project(tip), height: (tip.y-lower)/width, base: (lower-bounds.min.y)/width };
-  };
+// Project the lid gap onto the perpendicular to the eye corners, in video pixels.
+function eyeOpening(points, video, outer, inner, top, bottom) {
+  const width = video.videoWidth, height = video.videoHeight;
+  const dx = (points[inner].x - points[outer].x) * width;
+  const dy = (points[inner].y - points[outer].y) * height;
+  const gapX = (points[bottom].x - points[top].x) * width;
+  const gapY = (points[bottom].y - points[top].y) * height;
+  const lengthSquared = dx * dx + dy * dy;
+  return lengthSquared > 1 ? Math.abs(dx * gapY - dy * gapX) / lengthSquared : Infinity;
+}
+
+function bothEyesClosed(points, video, wasClosed) {
+  const threshold = wasClosed ? .22 : .16;
+  return eyeOpening(points, video, 33, 133, 159, 145) < threshold &&
+    eyeOpening(points, video, 362, 263, 386, 374) < threshold;
 }
 
 export async function createScene(canvas, video) {
   const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
   try {
-    const asset = await new THREE.GLTFLoader().loadAsync('./assets/piramide.glb');
-    return setup(renderer, asset.scene, canvas, video);
+    return setup(renderer, createPyramid(renderer.capabilities.getMaxAnisotropy()), canvas, video);
   } catch (error) {
     renderer.dispose();
     throw error;
   }
 }
 
-function setup(renderer, model, canvas, video) {
+function setup(renderer, pyramid, canvas, video) {
   renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
   renderer.outputEncoding = THREE.sRGBEncoding;
   const scene = new THREE.Scene();
   const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, .1, 3000);
   camera.position.z = 1000;
-  const root = new THREE.Group();
-  root.rotation.x = .4;
-  root.add(model);
-  root.updateMatrixWorld(true);
-  // Measure the actual tilted mesh. A rotated bounding box includes empty space.
-  const bounds = new THREE.Box3();
-  const meshes = [];
-  model.traverse(part => {
-    if (!part.isMesh) return;
-    const positions = part.geometry.getAttribute('position');
-    const vertices = [];
-    for (let i = 0; i < positions.count; i++) {
-      const vertex = new THREE.Vector3().fromBufferAttribute(positions, i).applyMatrix4(part.matrixWorld);
-      vertices.push(vertex);
-      bounds.expandByPoint(vertex);
-    }
-    meshes.push([part, vertices]);
-  });
-  const width = bounds.max.x - bounds.min.x;
-  const center = bounds.getCenter(new THREE.Vector3());
-  const profile = maskProfile(meshes, bounds, width, center);
-  // The live anchor is the chin. Give the mask a unit width and a base at y = 0.
-  root.scale.setScalar(1 / width);
-  root.position.set(-center.x / width, -bounds.min.y / width, -center.z / width);
   const mask = new THREE.Group();
-  mask.add(root);
+  mask.add(pyramid.model);
   scene.add(mask);
   const key = new THREE.DirectionalLight(0xffffff, 1.7);
   key.position.set(1, 2, 3);
@@ -135,7 +99,13 @@ function setup(renderer, model, canvas, video) {
 
   mask.visible = false;
   let target = null, smoothed = null, w = 0, h = 0, previous = 0;
-  function reset() { target = null; smoothed = null; mask.visible = false; }
+  let closed = false;
+  function reset() {
+    target = smoothed = null;
+    closed = false;
+    pyramid.resetEye();
+    mask.visible = false;
+  }
   const observer = new ResizeObserver(() => {
     w = canvas.clientWidth; h = canvas.clientHeight;
     if (!w || !h) return;
@@ -154,6 +124,7 @@ function setup(renderer, model, canvas, video) {
       mask.scale.setScalar(smoothed.scale);
       mask.position.set(smoothed.x,smoothed.y,0);
       mask.rotation.set(0,smoothed.yaw,smoothed.roll,'ZXY');
+      pyramid.updateEye(Math.max(0, now - previous) / 1000, camera.position, closed);
     }
     previous = now;
     renderer.render(scene, camera);
@@ -162,7 +133,8 @@ function setup(renderer, model, canvas, video) {
     reset, render,
     track(points, mirrored) {
       if (!points || !video.videoWidth || !w || !h) return reset();
-      target = pose(points, video, w, h, mirrored, profile);
+      closed = bothEyesClosed(points, video, closed);
+      target = pose(points, video, w, h, mirrored);
     }
   };
 }
