@@ -53,14 +53,25 @@ function pose(points, video, w, h, mirrored, neutral) {
   for (const side of [-1, 1]) {
     const hairCenter = cx + (side * skullOffset < 0 ? -skullOffset : 0);
     outline.push({ x: hairCenter + side * width * (.64 + .20*Math.abs(Math.sin(yaw))), y: chin.y + height * .72 },
-      { x: hairCenter + side * width * (.54 + .18*Math.abs(Math.sin(yaw))), y: chin.y + height * (1.10 + .13*nod) },
-      { x: hairCenter + side * width * .30, y: chin.y + height * (1.27 + .15*nod) });
+      { x: hairCenter + side * width * (.64 + .18*Math.abs(Math.sin(yaw))), y: chin.y + height * (1.10 + .13*nod) },
+      { x: hairCenter + side * width * .43, y: chin.y + height * (1.32 + .18*nod) });
   }
   outline.push({ x: chin.x, y: base });
-  const { hull, pivotX, pivotY } = pyramidProfile(yaw,pitch);
+  // Track the entire gesture for coverage, but rotate the visible shell only a little.
+  const shellYaw = .29 * Math.tanh(yaw);
+  const shellPitch = .15 * Math.tanh(Math.max(0, pitch - .20));
+  const shellRoll = .38 * Math.tanh(roll / .55);
+  const { hull, pivotX, pivotY } = pyramidProfile(shellYaw,shellPitch);
   // The neck is behind the chin; its projection rises as the face points down.
-  const anchorY = chin.y + height*(.025 + .22*Math.sin(pitch));
+  const anchorY = base + height*.10;
   const anchorX = cx;
+  const delta = roll - shellRoll;
+  const cd = Math.cos(delta), sd = Math.sin(delta);
+  for (const p of outline) {
+    const x = p.x-anchorX, y = p.y-anchorY;
+    p.x = cd*x - sd*y;
+    p.y = sd*x + cd*y;
+  }
   let scale = width * MASK_WIDTH_IN_FACE_WIDTHS;
   // Fit the skull and chin inside every projected edge, including the tilted base.
   for (let i=0; i<hull.length; i++) {
@@ -68,11 +79,15 @@ function pose(points, video, w, h, mirrored, neutral) {
     const nx=b[1]-a[1], ny=a[0]-b[0];
     const support=nx*(a[0]-pivotX) + ny*(a[1]-pivotY);
     if (support <= 1e-8) continue;
-    for (const p of outline) scale=Math.max(scale,(nx*(p.x-anchorX)+ny*(p.y-anchorY))/support);
+    for (const p of outline) scale=Math.max(scale,(nx*p.x+ny*p.y)/support);
   }
-  const px = anchorX - pivotX * scale;
-  const py = anchorY - pivotY * scale;
-  return { x: cos*px - sin*py, y: sin*px + cos*py, scale, roll, yaw, pitch };
+  const ox = -pivotX*scale, oy = -pivotY*scale;
+  const cr = Math.cos(shellRoll), sr = Math.sin(shellRoll);
+  return {
+    x: cos*anchorX - sin*anchorY + cr*ox - sr*oy,
+    y: sin*anchorX + cos*anchorY + sr*ox + cr*oy,
+    scale, roll: shellRoll, yaw: shellYaw, pitch: shellPitch
+  };
 }
 
 // Project the lid gap onto the perpendicular to the eye corners, in video pixels.
