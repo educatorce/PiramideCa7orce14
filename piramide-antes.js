@@ -1,13 +1,20 @@
 // Adapted from the exterior pyramid in Antes De (js/piramide.js).
 const B = 12.65, H = 18.7;
 
-// Project the five shell vertices after yaw and pitch (roll is handled by the caller).
+// The lower ring narrows towards the neck; dimensions are in model units.
+const BEVEL = B * .16, COLLAR = B * .38;
+const corners = [[-1,-1],[1,-1],[1,1],[-1,1]];
+
+// Project the shell and collar vertices after yaw and pitch (roll is handled by the caller).
 export function pyramidProfile(yaw, pitch) {
   const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
   const height = H / (2 * B);
   const vertices = [[0, height * cp]];
-  for (const x of [-.5, .5]) for (const z of [-.5, .5]) {
-    vertices.push([cy*x + sy*z, sp*(sy*x - cy*z)]);
+  for (const [sx,sz] of corners) {
+    for (const [radius,y] of [[B,0],[COLLAR,-BEVEL]]) {
+      const x=sx*radius/(2*B), z=sz*radius/(2*B);
+      vertices.push([cy*x+sy*z, cp*y/(2*B)+sp*(sy*x-cy*z)]);
+    }
   }
   vertices.sort((a,b) => a[0]-b[0] || a[1]-b[1]);
   function append(chain, p) {
@@ -21,7 +28,9 @@ export function pyramidProfile(yaw, pitch) {
   const lower = [], upper = [];
   for (const p of vertices) append(lower,p);
   for (let i=vertices.length-1; i>=0; i--) append(upper,vertices[i]);
-  return { hull: lower.slice(0,-1).concat(upper.slice(0,-1)), pivotY: height * cp / 3 };
+  // The pivot sits just inside the lower rim, towards the back of the head.
+  return { hull: lower.slice(0,-1).concat(upper.slice(0,-1)),
+    pivotX: -.075*sy, pivotY: .045*cp + .075*cy*sp };
 }
 
 export function createPyramid(maxAnisotropy) {
@@ -55,10 +64,22 @@ export function createPyramid(maxAnisotropy) {
     for (const i of order) { pos.push(...P[i]); uv.push(V[i][0] / 6, V[i][1] * L / H / 6); }
   }
   for (const face of ['front', 'back', 'right', 'left']) tri(face, [-B, 0], [B, 0], [0, H]);
-  // Winding points downwards so the underside is visible when the head tilts back.
-  for (const [x,z] of [[-B,-B],[B,-B],[B,B],[-B,-B],[B,B],[-B,B]]) {
-    pos.push(x,0,z); uv.push(x/6,z/6);
+  function ringPoint(i, radius, y) {
+    return [corners[i][0]*radius, y, corners[i][1]*radius];
   }
+  function bevelTriangle(a,b,c) {
+    for (const p of [a,b,c]) { pos.push(...p); uv.push(p[0]/6,p[2]/6); }
+  }
+  for (let i=0; i<4; i++) {
+    const j=(i+1)%4;
+    const a=ringPoint(i,B,0), b=ringPoint(j,B,0);
+    const c=ringPoint(j,COLLAR,-BEVEL), d=ringPoint(i,COLLAR,-BEVEL);
+    bevelTriangle(a,b,c);
+    bevelTriangle(a,c,d);
+  }
+  const cap=corners.map((_,i)=>ringPoint(i,COLLAR,-BEVEL));
+  bevelTriangle(cap[0],cap[1],cap[2]);
+  bevelTriangle(cap[0],cap[2],cap[3]);
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));

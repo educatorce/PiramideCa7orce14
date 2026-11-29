@@ -10,7 +10,7 @@ export function cover(vw, vh, w, h) {
 
 const HEAD_OUTLINE = [10, 338, 284, 389, 454, 361, 397, 379, 152, 150, 172, 132, 234, 162, 54, 109];
 
-function pose(points, video, w, h, mirrored) {
+function pose(points, video, w, h, mirrored, neutral) {
   const frame = cover(video.videoWidth, video.videoHeight, w, h);
   const sign = mirrored ? -1 : 1;
   function screen(i) {
@@ -30,11 +30,20 @@ function pose(points, video, w, h, mirrored) {
   const foreheadDepth = depth(152,10);
   const yawEstimate = -sign * 2 * (db-da) / Math.max(da+db,.001);
   const left = local(234), right = local(454), chin = local(152), forehead = local(10);
-  const height = Math.max(1, forehead.y - chin.y);
-  // The cheeks approach each other in profile. Face height stays a useful size reference.
-  const width = Math.max(Math.abs(right.x - left.x), height * .78);
+  const visibleHeight = Math.max(1, forehead.y - chin.y);
   const yaw = Number.isFinite(cheekDepth) ? sign * Math.atan2(cheekDepth, Math.max(1,Math.abs(right.x-left.x))) : yawEstimate;
-  const pitch = Number.isFinite(foreheadDepth) ? Math.atan2(foreheadDepth, height) : 0;
+  const pitch = Number.isFinite(foreheadDepth) ? Math.atan2(foreheadDepth, visibleHeight) : 0;
+  // Learn proportions while upright. Store a ratio so moving closer still works.
+  const cheekSpan = Math.abs(right.x-left.x);
+  const faceWidth = Math.hypot(cheekSpan, Number.isFinite(cheekDepth) ? cheekDepth : 0);
+  if (faceWidth > 2 && Math.abs(pitch)<.24 && Math.abs(yaw)<.30) {
+    const ratio = THREE.MathUtils.clamp(visibleHeight/faceWidth, 1, 1.75);
+    neutral.ratio += (ratio-neutral.ratio)*(neutral.ready ? .10 : 1);
+    neutral.ready = true;
+  }
+  const width = Math.max(faceWidth, visibleHeight*.78);
+  const height = Math.max(visibleHeight, faceWidth*neutral.ratio);
+  const nod = Math.max(0, Math.sin(pitch));
   // The facial landmarks move towards the nose in profile. The skull extends behind them.
   const skullOffset = -Math.sin(yaw) * width * .44;
   const cx = skullOffset + .7 * (left.x + right.x) / 2 + .3 * forehead.x;
@@ -44,23 +53,26 @@ function pose(points, video, w, h, mirrored) {
   for (const side of [-1, 1]) {
     const hairCenter = cx + (side * skullOffset < 0 ? -skullOffset : 0);
     outline.push({ x: hairCenter + side * width * (.64 + .20*Math.abs(Math.sin(yaw))), y: chin.y + height * .72 },
-      { x: hairCenter + side * width * (.54 + .18*Math.abs(Math.sin(yaw))), y: chin.y + height * 1.10 },
-      { x: hairCenter + side * width * .30, y: chin.y + height * 1.27 });
+      { x: hairCenter + side * width * (.54 + .18*Math.abs(Math.sin(yaw))), y: chin.y + height * (1.10 + .13*nod) },
+      { x: hairCenter + side * width * .30, y: chin.y + height * (1.27 + .15*nod) });
   }
   outline.push({ x: chin.x, y: base });
-  const { hull, pivotY } = pyramidProfile(yaw,pitch);
-  const anchorY = base + .72 * height;
+  const { hull, pivotX, pivotY } = pyramidProfile(yaw,pitch);
+  // The neck is behind the chin; its projection rises as the face points down.
+  const anchorY = chin.y + height*(.025 + .22*Math.sin(pitch));
+  const anchorX = cx;
   let scale = width * MASK_WIDTH_IN_FACE_WIDTHS;
   // Fit the skull and chin inside every projected edge, including the tilted base.
   for (let i=0; i<hull.length; i++) {
     const a=hull[i], b=hull[(i+1)%hull.length];
     const nx=b[1]-a[1], ny=a[0]-b[0];
-    const support=nx*a[0] + ny*(a[1]-pivotY);
+    const support=nx*(a[0]-pivotX) + ny*(a[1]-pivotY);
     if (support <= 1e-8) continue;
-    for (const p of outline) scale=Math.max(scale,(nx*(p.x-cx)+ny*(p.y-anchorY))/support);
+    for (const p of outline) scale=Math.max(scale,(nx*(p.x-anchorX)+ny*(p.y-anchorY))/support);
   }
+  const px = anchorX - pivotX * scale;
   const py = anchorY - pivotY * scale;
-  return { x: cos*cx - sin*py, y: sin*cx + cos*py, scale, roll, yaw, pitch };
+  return { x: cos*px - sin*py, y: sin*px + cos*py, scale, roll, yaw, pitch };
 }
 
 // Project the lid gap onto the perpendicular to the eye corners, in video pixels.
@@ -142,12 +154,14 @@ function setup(renderer, pyramid, canvas, video) {
 
   mask.visible = false;
   let target = null, smoothed = null, w = 0, h = 0, previous = 0;
+  const neutral = { ratio: 1.28, ready: false };
   const restingSamples = [];
   let opening = 0;
   let gaze = null, closed = false;
   function reset() {
     target = smoothed = null;
     closed = false;
+    neutral.ratio = 1.28; neutral.ready = false;
     restingSamples.length = 0;
     opening = 0;
     gaze = null;
@@ -192,7 +206,7 @@ function setup(renderer, pyramid, canvas, video) {
       closed = left < threshold && right < threshold;
       opening = expressiveOpening(left, right, restingSamples);
       if (!closed) gaze = irisDirection(points, video, mirrored);
-      target = pose(points, video, w, h, mirrored);
+      target = pose(points, video, w, h, mirrored, neutral);
     }
   };
 }
