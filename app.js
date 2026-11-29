@@ -49,7 +49,7 @@ function getDetector() {
   const detector = new FaceMesh({
     locateFile: name => 'https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh@0.4.1633559619/' + name
   });
-  detector.setOptions({ maxNumFaces: 1, refineLandmarks: false, minDetectionConfidence: .6, minTrackingConfidence: .6 });
+  detector.setOptions({ maxNumFaces: 1, refineLandmarks: true, minDetectionConfidence: .6, minTrackingConfidence: .6 });
   detector.onResults(result => {
     if (!active || reviewing || submittedGeneration !== generation) return;
     const points = result.multiFaceLandmarks?.[0];

@@ -33,3 +33,6 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 .actions { position: static; padding: 10px 6px; background: #17151a; display: flex; flex-wrap: wrap; justify-content: center; gap: 5px; }
 .actions button { padding-inline: 12px; }
 
+
+.aperture { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; background: #17151ad9; padding: 2px 12px; margin-bottom: 8px; border-radius: 18px; }
+.aperture input { width: 85px; height: 30px; accent-color: var(--accent); }

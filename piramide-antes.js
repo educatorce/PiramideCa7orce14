@@ -84,9 +84,13 @@ export function createPyramid(maxAnisotropy) {
   // La pupila sigue al usuario (con suavizado); el resto del ojo queda fijo
   const look = new THREE.Vector3(0, 0, 1), tgt = new THREE.Vector3(), eyeC = new THREE.Vector3(0, 0, ZC0), zAxis = new THREE.Vector3(0, 0, 1);
   let closure = 0;
-  function updateEye(dt, target, closed) {
+  function updateEye(dt, target, closed, gaze = null, aperture = 0) {
     eyeG.updateWorldMatrix(true, false);
     tgt.copy(target); eyeG.worldToLocal(tgt).sub(eyeC).normalize();
+    if (gaze) {
+      tgt.x += gaze.x;
+      tgt.y += gaze.y;
+    }
     tgt.x = Math.max(-0.55, Math.min(0.55, tgt.x));       // límites para que la pupila no choque con el párpado
     tgt.y = Math.max(-0.6, Math.min(0.3, tgt.y));
     tgt.z = Math.sqrt(Math.max(0.05, 1 - tgt.x * tgt.x - tgt.y * tgt.y));
@@ -94,7 +98,7 @@ export function createPyramid(maxAnisotropy) {
     const goal = closed ? 1 : 0;
     closure = THREE.MathUtils.lerp(closure, goal, 1 - Math.exp(-dt / (closed ? .019 : .036)));
     if (Math.abs(closure - goal) < .005) closure = goal;
-    const row = Math.round(THREE.MathUtils.lerp(TH / Math.PI, 1, closure) * rows);
+    const row = Math.round(THREE.MathUtils.lerp(TH / Math.PI - aperture * .25, 1, closure) * rows);
     // SphereGeometry indices are ordered from the upper pole downwards.
     lidGeo.setDrawRange(0, row === rows ? lidGeo.index.count : segments * (6 * row - 3));
     const angle = Math.PI * row / rows;

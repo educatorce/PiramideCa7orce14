@@ -30,14 +30,14 @@ function pose(points, video, w, h, mirrored) {
   const height = Math.max(1, forehead.y - chin.y);
   // The cheeks approach each other in profile. Face height stays a useful size reference.
   const width = Math.max(Math.abs(right.x - left.x), height * .78);
-  const cx = (left.x + right.x) / 2;
+  const cx = .7 * (left.x + right.x) / 2 + .3 * forehead.x;
   const outline = HEAD_OUTLINE.map(local);
   const base = Math.min(chin.y, ...outline.map(p => p.y)) - height * .015;
   // FaceMesh ends at the skin. Reserve space beyond the temples and above the forehead.
   for (const side of [-1, 1]) {
-    outline.push({ x: cx + side * width * .57, y: chin.y + height * .72 },
-      { x: cx + side * width * .44, y: chin.y + height * .97 },
-      { x: cx + side * width * .20, y: chin.y + height * 1.12 });
+    outline.push({ x: cx + side * width * .64, y: chin.y + height * .72 },
+      { x: cx + side * width * .54, y: chin.y + height * 1.10 },
+      { x: cx + side * width * .30, y: chin.y + height * 1.27 });
   }
   const edge = pyramidProfile(yaw);
   const half = (edge.right - edge.left) / 2;
@@ -62,6 +62,26 @@ function eyeOpening(points, video, outer, inner, top, bottom) {
   const gapY = (points[bottom].y - points[top].y) * height;
   const lengthSquared = dx * dx + dy * dy;
   return lengthSquared > 1 ? Math.abs(dx * gapY - dy * gapX) / lengthSquared : Infinity;
+}
+
+function irisDirection(points, video, mirrored) {
+  if (!points[468] || !points[473]) return null;
+  let x = 0, y = 0, count = 0;
+  for (const [left, right, top, bottom, iris] of [[33,133,159,145,468],[362,263,386,374,473]]) {
+    const a = points[left], b = points[right], p = points[iris];
+    const dx = (b.x-a.x)*video.videoWidth, dy = (b.y-a.y)*video.videoHeight;
+    const span = Math.hypot(dx,dy);
+    if (span < 2) continue;
+    const ex = dx/span, ey = dy/span;
+    const px = (p.x-(a.x+b.x)/2)*video.videoWidth;
+    const py = (p.y-(a.y+b.y)/2)*video.videoHeight;
+    const lidsX = (p.x-(points[top].x+points[bottom].x)/2)*video.videoWidth;
+    const lidsY = (p.y-(points[top].y+points[bottom].y)/2)*video.videoHeight;
+    x += (ex*px + ey*py)/span;
+    y += (ey*lidsX - ex*lidsY)/span;
+    count++;
+  }
+  return count ? { x: (mirrored ? -1 : 1)*4*x/count, y: 6*y/count } : null;
 }
 
 function bothEyesClosed(points, video, wasClosed) {
@@ -99,10 +119,12 @@ function setup(renderer, pyramid, canvas, video) {
 
   mask.visible = false;
   let target = null, smoothed = null, w = 0, h = 0, previous = 0;
-  let closed = false;
+  const aperture = document.getElementById('aperture');
+  let gaze = null, closed = false;
   function reset() {
     target = smoothed = null;
     closed = false;
+    gaze = null;
     pyramid.resetEye();
     mask.visible = false;
   }
@@ -124,7 +146,7 @@ function setup(renderer, pyramid, canvas, video) {
       mask.scale.setScalar(smoothed.scale);
       mask.position.set(smoothed.x,smoothed.y,0);
       mask.rotation.set(0,smoothed.yaw,smoothed.roll,'ZXY');
-      pyramid.updateEye(Math.max(0, now - previous) / 1000, camera.position, closed);
+      pyramid.updateEye(Math.max(0, now - previous) / 1000, camera.position, closed, gaze, Number(aperture.value));
     }
     previous = now;
     renderer.render(scene, camera);
@@ -134,6 +156,7 @@ function setup(renderer, pyramid, canvas, video) {
     track(points, mirrored) {
       if (!points || !video.videoWidth || !w || !h) return reset();
       closed = bothEyesClosed(points, video, closed);
+      if (!closed) gaze = irisDirection(points, video, mirrored);
       target = pose(points, video, w, h, mirrored);
     }
   };
