@@ -1,6 +1,6 @@
-import { createScene } from './scene.js?v=audio-20261130';
-import { setupCapture } from './capture.js?v=audio-20261130';
-import { createPerformanceController } from './performance.js?v=audio-20261130';
+import { createScene } from './scene.js?v=mic-20261130';
+import { setupCapture } from './capture.js?v=mic-20261130';
+import { createPerformanceController } from './performance.js?v=mic-20261130';
 
 const el = id => document.getElementById(id);
 const camera = el('camera'), overlay = el('overlay'), start = el('start');

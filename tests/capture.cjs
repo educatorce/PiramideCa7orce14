@@ -18,7 +18,7 @@ global.window={addEventListener(k,v){events.set(k,v)}};
 global.document={hidden:false,getElementById(id){if(!elements.has(id))elements.set(id,new Element);return elements.get(id)},addEventListener(k,v){events.set(k,v)},createElement(tag){return Object.assign(new Element,{getContext(){return {save(){},restore(){},drawImage(){},translate(){},scale(){}}},captureStream(){recordedSize=[this.width,this.height];return new Stream()},toBlob(cb){cb(new Blob(['photo'],{type:'image/png'}))}})}};
 global.HTMLCanvasElement=class{};HTMLCanvasElement.prototype.captureStream=()=>{};
 let requests=0, deny=false, pendingResolve=null, pending=false;
-Object.defineProperty(global,'navigator',{value:{canShare:()=>false,mediaDevices:{async getUserMedia(){requests++; if(deny)throw Error('Denied');if(pending)return new Promise(r=>pendingResolve=r);return new Stream(true)}}}});
+Object.defineProperty(global,'navigator',{value:{canShare:()=>false,mediaDevices:{async getUserMedia(options){assert.equal(options.audio.echoCancellation,false);assert.equal(options.audio.noiseSuppression,false);assert.equal(options.audio.autoGainControl,false);requests++; if(deny)throw Error('Denied');if(pending)return new Promise(r=>pendingResolve=r);return new Stream(true)}}}});
 let recorded, recordedSize, recordingProfile = { width: 720, height: 1280, fps: 30 };
 global.MediaRecorder=class{
  static isTypeSupported(type){return !type.startsWith('video/mp4;')} 
@@ -26,8 +26,10 @@ global.MediaRecorder=class{
  start(){this.state='recording'}
  stop(){this.state='inactive';this.ondataavailable({data:new Blob(['clip'],{type:this.mimeType})});this.onstop()}
 };
-const src=fs.readFileSync(require('node:path').join(__dirname,'../capture.js'),'utf8').replace(/^import .*$/m,'').replace('export ','');
-const setup=new Function('cover',src+';return setupCapture')(()=>({x:0,y:0,width:720,height:1280}));
+const src=fs.readFileSync(require('node:path').join(__dirname,'../capture.js'),'utf8').replace(/^import .*$/gm,'').replace('export ','');
+const micSource=fs.readFileSync(require('node:path').join(__dirname,'../microphone.js'),'utf8').replace('export ','');
+const openMicrophone=new Function(micSource+';return openMicrophone')();
+const setup=new Function('cover','openMicrophone',src+';return setupCapture')(()=>({x:0,y:0,width:720,height:1280}),openMicrophone);
 let notices=[];const afterRender=setup({getRecordingProfile:()=>recordingProfile,camera:new Element,overlay:new Element,render(){},setReview(){},notify:m=>notices.push(m)});
 const el=id=>document.getElementById(id);
 (async()=>{

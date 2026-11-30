@@ -1,10 +1,11 @@
-import { cover } from './scene.js?v=audio-20261130';
+import { cover } from './scene.js?v=mic-20261130';
+import { openMicrophone } from './microphone.js?v=mic-20261130';
 
 const LIMIT = 10000;
 const HOLD = 320;
 
 export function setupCapture({ camera, overlay, render, setReview, notify, getRecordingProfile = () => ({ width: 720, height: 1280, fps: 30 }),
-  requestMicrophone = () => navigator.mediaDevices.getUserMedia({ audio: true, video: false }) }) {
+  requestMicrophone = openMicrophone }) {
   const el = id => document.getElementById(id);
   const shutter = el('shutter'), flip = el('switch'), hint = el('instruction');
   const photo = el('photo'), clip = el('clip'), share = el('share');

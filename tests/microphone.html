@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Prueba del micrófono</title>
+<style>body{font:16px system-ui;max-width:640px;margin:30px auto;padding:14px;background:#15131c;color:#eee}button,select{padding:12px;margin:6px 0;max-width:100%}audio{display:block;width:100%;margin:12px 0}pre{white-space:pre-wrap;font-size:13px}[hidden]{display:none!important}</style>
+<h1>Prueba del micrófono</h1>
+<p>Graba cuatro segundos de voz sin cámara ni animación. El audio permanece en este dispositivo.</p>
+<p>Primero probá sin filtros. La segunda opción permite comparar con el procesamiento predeterminado del navegador.</p>
+<label for="input">Micrófono</label><br>
+<select id="input"><option value="">Predeterminado del dispositivo</option></select><br>
+<button id="raw">Grabar sin filtros (4 s)</button>
+<button id="standard">Comparar modo estándar (4 s)</button>
+<p id="status" role="status">Listo para probar</p>
+<div id="samples"></div>
+<details><summary>Ajustes efectivos de la última captura</summary><pre id="settings">Se mostrarán después de grabar.</pre></details>
+<script type="module">
+import {openMicrophone} from '../microphone.js?v=mic-20261130';
+const el=id=>document.getElementById(id);
+let urls=[];
+async function inputs(){
+ const selected=el('input').value;
+ const devices=await navigator.mediaDevices.enumerateDevices();
+ el('input').replaceChildren(new Option('Predeterminado del dispositivo',''));
+ for(const d of devices.filter(d=>d.kind==='audioinput'))el('input').add(new Option(d.label||'Micrófono disponible',d.deviceId));
+ if([...el('input').options].some(o=>o.value===selected))el('input').value=selected;
+}
+async function record(raw){
+ el('raw').disabled=el('standard').disabled=el('input').disabled=true;
+ el('status').textContent='Abriendo micrófono…';let stream,timer,stopOnHide;
+ try{
+  const deviceId=el('input').value;
+  const devices={
+   getSupportedConstraints:()=>navigator.mediaDevices.getSupportedConstraints(),
+   getUserMedia:options=>navigator.mediaDevices.getUserMedia(deviceId?{...options,audio:{...options.audio,deviceId:{exact:deviceId}}}:options)
+  };
+  stream=raw?await openMicrophone(devices):await devices.getUserMedia({audio:deviceId?{}:true,video:false});
+  if(document.hidden)throw Error('Volvé a esta página para grabar.');
+  await inputs();
+  const track=stream.getAudioTracks()[0],settings=track.getSettings();
+  el('settings').textContent=JSON.stringify({microfono:track.label,estado:track.readyState,silenciado:track.muted,echoCancellation:settings.echoCancellation,noiseSuppression:settings.noiseSuppression,autoGainControl:settings.autoGainControl,voiceIsolation:settings.voiceIsolation,sampleRate:settings.sampleRate,channelCount:settings.channelCount},null,2);
+  const types=['audio/webm;codecs=opus','audio/mp4;codecs=mp4a.40.2','audio/webm','audio/mp4'];
+  const mimeType=types.find(type=>MediaRecorder.isTypeSupported(type));
+  const recorder=new MediaRecorder(stream,{...(mimeType?{mimeType}:{}),audioBitsPerSecond:128000}),chunks=[];
+  const completed=new Promise((resolve,reject)=>{
+   recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};
+   recorder.onstop=resolve;recorder.onerror=()=>reject(Error('No se pudo grabar el audio.'));
+  });
+  stopOnHide=()=>{if(document.hidden && recorder.state!=='inactive')recorder.stop()};
+  document.addEventListener('visibilitychange',stopOnHide);
+  el('status').textContent='Grabando: hablá con tu voz habitual…';
+  recorder.start();timer=setTimeout(()=>{if(recorder.state!=='inactive')recorder.stop()},4000);
+  await completed;
+  const blob=new Blob(chunks,{type:recorder.mimeType||chunks[0]?.type});
+  if(!blob.size)throw Error('La grabación quedó vacía.');
+  const url=URL.createObjectURL(blob);urls.push(url);
+  const section=document.createElement('section'),label=document.createElement('h2'),audio=document.createElement('audio');
+  label.textContent=raw?'Sin filtros':'Modo estándar';audio.controls=true;audio.src=url;audio.muted=false;audio.volume=1;
+  section.append(label,audio);el('samples').append(section);
+  el('status').textContent='Listo. Tocá reproducir para escuchar y comparar.';
+ }catch(error){el('status').textContent='No se pudo completar la prueba: '+error.message}
+ finally{clearTimeout(timer);if(stopOnHide)document.removeEventListener('visibilitychange',stopOnHide);stream?.getTracks().forEach(t=>t.stop());el('raw').disabled=el('standard').disabled=el('input').disabled=false;}
+}
+el('raw').onclick=()=>record(true);el('standard').onclick=()=>record(false);
+window.addEventListener('pagehide',()=>{urls.forEach(url=>URL.revokeObjectURL(url));urls=[]});
+</script>
+</html>

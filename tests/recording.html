@@ -16,7 +16,7 @@
 <video id="clip" controls playsinline hidden></video>
 <button id="share" hidden>Compartir</button><button id="save">Guardar</button><button id="again">Volver a grabar</button>
 <script type="module">
-import {setupCapture} from '../capture.js?v=audio-20261130';
+import {setupCapture} from '../capture.js?v=mic-20261130';
 const el=id=>document.getElementById(id);
 const camera=el('camera'),clip=el('clip'),result=el('result');
 const source=document.createElement('canvas');source.width=180;source.height=320;
@@ -28,14 +28,19 @@ async function analyseRecording(){
  try{
   await clip.play();
   const node=audio.createMediaElementSource(clip),analyser=audio.createAnalyser(),silent=audio.createGain();
-  analyser.fftSize=2048;silent.gain.value=0;node.connect(analyser);analyser.connect(silent);silent.connect(audio.destination);
-  const samples=new Float32Array(analyser.fftSize);let maximum=0;
+  analyser.fftSize=2048;analyser.smoothingTimeConstant=0;silent.gain.value=0;node.connect(analyser);analyser.connect(silent);silent.connect(audio.destination);
+  const samples=new Float32Array(analyser.fftSize),spectrum=new Float32Array(analyser.frequencyBinCount);let maximum=0,toneFraction=0;
   const end=performance.now()+1200;
-  while(performance.now()<end){await new Promise(resolve=>setTimeout(resolve,40));analyser.getFloatTimeDomainData(samples);let square=0;for(const n of samples)square+=n*n;maximum=Math.max(maximum,Math.sqrt(square/samples.length));}
+  while(performance.now()<end){await new Promise(resolve=>setTimeout(resolve,40));analyser.getFloatTimeDomainData(samples);let square=0;for(const n of samples)square+=n*n;maximum=Math.max(maximum,Math.sqrt(square/samples.length));
+   analyser.getFloatFrequencyData(spectrum);let total=0,tone=0;const expected=Math.round(440*analyser.fftSize/audio.sampleRate);
+   for(let i=1;i<spectrum.length;i++){const power=10**(spectrum[i]/10);total+=power;if(Math.abs(i-expected)<=2)tone+=power;}
+   if(total>1e-8)toneFraction=Math.max(toneFraction,tone/total);
+  }
   const blob=await (await fetch(clip.src)).blob();
   if(maximum<.01)throw Error('El audio grabado no contiene el tono de prueba: RMS '+maximum);
+  if(toneFraction<.9)throw Error('El tono grabado está distorsionado: señal útil '+Math.round(toneFraction*100)+'%');
   if(clip.muted || clip.volume!==1)throw Error('La vista previa quedó silenciada');
-  result.textContent=`PASS — sonido decodificado, RMS ${maximum.toFixed(3)}, ${blob.type}, ${blob.size} bytes`;
+  result.textContent=`PASS — tono 440 Hz ${Math.round(toneFraction*100)}% de señal, RMS ${maximum.toFixed(3)}, ${blob.type}, ${blob.size} bytes`;
   clip.pause();oscillator.stop();node.disconnect();analyser.disconnect();silent.disconnect();
  }catch(error){result.textContent='FAIL — '+error.message;}
 }
