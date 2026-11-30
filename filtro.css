@@ -10,7 +10,8 @@ body { margin: 0; height: 100vh; height: 100dvh; display: grid; place-items: cen
 #intro { text-align: center; display: flex; flex-direction: column; justify-content: center; gap: 2rem; padding: 8% 7%; }
 #intro p { margin: 0; }
 #intro header p { text-transform: uppercase; letter-spacing: .22em; font-size: 12px; }
-h1 { font: 900 clamp(32px, min(17vw, 9vh), 88px)/.98 "Arial Black", Inter, sans-serif; letter-spacing: -.075em; margin: .13em 0; }
+#intro h1 { margin: 0; line-height: 0; }
+.brand-logo { display: block; width: 100%; height: auto; object-fit: contain; }
 #intro footer p { color: #cbc6cd; font-size: 12px; margin: 12px 0 0; }
 button { color: inherit; font-size: 14px; line-height: 1.2; font-family: inherit; font-weight: 600; border: 1px solid #faf6ff4a; background: #26242d; border-radius: 28px; padding: 12px 18px; min-height: 44px; cursor: pointer; }
 button:focus-visible { outline: 3px solid white; outline-offset: 3px; }
