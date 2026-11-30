@@ -149,7 +149,7 @@ export async function createScene(canvas, video) {
 }
 
 function setup(renderer, pyramid, canvas, video) {
-  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, matchMedia('(pointer: coarse)').matches ? 1.5 : 2));
+  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 1.25));
   renderer.outputEncoding = THREE.sRGBEncoding;
   const scene = new THREE.Scene();
   const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, .1, 3000);
@@ -175,6 +175,7 @@ function setup(renderer, pyramid, canvas, video) {
   let gaze = null, closed = false;
   function reset() {
     target = smoothed = null;
+    previous = 0;
     closed = false;
     neutral.ratio = 1.28; neutral.ready = false;
     restingSamples.length = 0;
@@ -194,7 +195,7 @@ function setup(renderer, pyramid, canvas, video) {
   observer.observe(canvas);
   function render(now) {
     if (target) {
-      const blend = 1 - Math.exp(-Math.max(0, now - previous) / 15);
+      const blend = 1 - Math.exp(-Math.max(0, now - previous) / 45);
       if (!smoothed) smoothed = { ...target };
       for (const k of Object.keys(target)) smoothed[k] += (target[k] - smoothed[k]) * blend;
       mask.visible = true;
@@ -213,6 +214,13 @@ function setup(renderer, pyramid, canvas, video) {
   }
   return {
     reset, render,
+    setQuality(profile) {
+      const ratio = Math.min(devicePixelRatio || 1, profile.pixelRatio);
+      if (renderer.getPixelRatio() === ratio) return;
+      renderer.setPixelRatio(ratio);
+      // Keep CSS coordinates, pose calibration and tracking intact while resizing the buffer.
+      if (w && h) renderer.setSize(w, h, false);
+    },
     track(points, mirrored) {
       if (!points || !video.videoWidth || !w || !h) return reset();
       const left = eyeOpening(points, video, 33, 133, 159, 145);
@@ -225,4 +233,5 @@ function setup(renderer, pyramid, canvas, video) {
     }
   };
 }
+
 

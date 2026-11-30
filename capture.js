@@ -3,7 +3,7 @@ import { cover } from './scene.js';
 const LIMIT = 10000;
 const HOLD = 320;
 
-export function setupCapture({ camera, overlay, render, setReview, notify }) {
+export function setupCapture({ camera, overlay, render, setReview, notify, getRecordingProfile = () => ({ width: 720, height: 1280, fps: 30 }) }) {
   const el = id => document.getElementById(id);
   const shutter = el('shutter'), flip = el('switch'), hint = el('instruction');
   const photo = el('photo'), clip = el('clip'), share = el('share');
@@ -60,6 +60,7 @@ export function setupCapture({ camera, overlay, render, setReview, notify }) {
   async function takePhoto() {
     phase = 'finishing'; flip.disabled = true;
     try {
+      output.width = 720; output.height = 1280;
       render(performance.now());
       compose();
       const blob = await new Promise(resolve => output.toBlob(resolve, 'image/png'));
@@ -96,9 +97,12 @@ export function setupCapture({ camera, overlay, render, setReview, notify }) {
         stopRecording(true);
         notify('Se perdió el micrófono. Volvé a intentar grabar.');
       };
+      // Select once per clip; never resize a canvas while its recorder is running.
+      const profile = getRecordingProfile();
+      output.width = profile.width; output.height = profile.height;
       render(performance.now());
       compose();
-      stream = output.captureStream(30);
+      stream = output.captureStream(profile.fps);
       const withAudio = Boolean(microphone);
       if (microphone) {
         for (const track of microphone.getAudioTracks()) stream.addTrack(track.clone());
@@ -193,12 +197,19 @@ export function setupCapture({ camera, overlay, render, setReview, notify }) {
     try { await navigator.share({ files: [file] }); }
     catch (e) { if (e.name !== 'AbortError') notify('No se pudo compartir. Podés guardar el archivo.'); }
   };
-  el('again').onclick = () => {
+  el('again').onclick = async () => {
+    el('again').disabled = true;
     clip.pause(); clip.removeAttribute('src'); clip.load(); photo.removeAttribute('src');
     clip.hidden = photo.hidden = true;
     URL.revokeObjectURL(url); file = url = null;
     phase = 'idle'; press = null;
-    setReview(false); shutter.focus();
+    shutter.disabled = flip.disabled = true;
+    try { await setReview(false); }
+    finally {
+      el('again').disabled = false;
+      if (!document.hidden) shutter.disabled = flip.disabled = false;
+      shutter.focus();
+    }
   };
 
   return function afterRender(now) {
@@ -210,3 +221,4 @@ export function setupCapture({ camera, overlay, render, setReview, notify }) {
     if (elapsed >= LIMIT) stopRecording();
   };
 }
+

@@ -1,15 +1,18 @@
 import { createScene } from './scene.js';
 import { setupCapture } from './capture.js';
+import { createPerformanceController } from './performance.js';
 
 const el = id => document.getElementById(id);
 const camera = el('camera'), overlay = el('overlay'), start = el('start');
 let scenePromise, scene, mesh, active = false, reviewing = false, busy = false;
 let generation = 0, submittedGeneration = -1, lastTime = -1, facing = 'user';
-const mobile = matchMedia('(pointer: coarse)').matches;
-const detectorInput = mobile ? document.createElement('canvas') : null;
-const detectorContext = detectorInput?.getContext('2d', { alpha: false });
-let lastRender = -Infinity, nextDetection = 0, detectorCost = 40;
-let frameId;
+const detectorInput = document.createElement('canvas');
+const detectorContext = detectorInput.getContext('2d', { alpha: false });
+let pendingQuality;
+const performanceController = createPerformanceController(profile => { pendingQuality = profile; });
+let nextRender = 0, nextDetection = 0, detectorCost = 40;
+let frameId, videoFrameId, cameraRequest = 0, resumeOnVisible = false;
+let cameraOpening = false;
 let noticeTimer;
 function notify(message, temporary = false) {
   clearTimeout(noticeTimer);
@@ -21,23 +24,32 @@ function resetTracking() {
   generation++;
   lastTime = -1;
   nextDetection = 0;
-  lastRender = -Infinity;
+  nextRender = 0;
+  performanceController.reset();
   scene?.reset();
   el('tracking').hidden = false;
 }
 function closeCamera() {
   active = false;
+  cameraRequest++;
+  cameraOpening = false;
   cancelAnimationFrame(frameId);
+  if (videoFrameId !== undefined) camera.cancelVideoFrameCallback?.(videoFrameId);
+  videoFrameId = undefined;
   resetTracking();
   camera.srcObject?.getTracks().forEach(track => track.stop());
   camera.srcObject = null;
 }
 const afterRender = setupCapture({
   camera, overlay, render: now => scene.render(now), notify,
-  setReview(value) {
+  getRecordingProfile: () => performanceController.profile,
+  async setReview(value) {
     reviewing = value;
-    resetTracking(); notify('');
+    notify('');
     el('live').hidden = value; el('review').hidden = !value;
+    if (value) closeCamera();
+    else if (!document.hidden) await resumeCamera();
+    else resumeOnVisible = true;
   }
 });
 
@@ -45,6 +57,7 @@ function getScene() {
   if (!scenePromise) {
     scenePromise = createScene(overlay, camera).then(value => {
       scene = value;
+      scene.setQuality(performanceController.profile);
       return value;
     }).catch(error => { scenePromise = null; throw error; });
   }
@@ -65,58 +78,110 @@ function getDetector() {
   mesh = detector;
   return mesh;
 }
-function frame(now) {
-  frameId = requestAnimationFrame(frame);
-  if (document.hidden || reviewing) return;
-  if (mobile && now - lastRender < 1000 / 30 - 1) return;
-  lastRender = now;
-  if (active && now >= nextDetection && !busy && camera.readyState >= 2 && camera.currentTime !== lastTime) {
-    busy = true;
-    submittedGeneration = generation;
-    lastTime = camera.currentTime;
-    const detector = mesh;
-    let input = camera;
-    if (detectorContext && camera.videoWidth && camera.videoHeight) {
-      const ratio = Math.min(1, 480 / Math.max(camera.videoWidth, camera.videoHeight));
-      const w = Math.max(1, Math.round(camera.videoWidth * ratio));
-      const h = Math.max(1, Math.round(camera.videoHeight * ratio));
-      if (detectorInput.width !== w || detectorInput.height !== h) {
-        detectorInput.width = w; detectorInput.height = h;
-      }
-      detectorContext.drawImage(camera, 0, 0, w, h);
-      input = detectorInput;
-    }
-    const started = performance.now();
-    detector.send({ image: input }).catch(() => {
-      if (submittedGeneration !== generation) return;
-      closeCamera();
-      mesh = null;
-      Promise.resolve(detector.close()).catch(() => {});
-      showIntro('No se pudo cargar el seguimiento facial. Revisá tu conexión y volvé a intentar.');
-    }).finally(() => {
-      busy = false;
-      if (mobile && submittedGeneration === generation) {
-        detectorCost = .8 * detectorCost + .2 * (performance.now() - started);
-        nextDetection = started + Math.max(50, Math.min(150, detectorCost * 1.35));
-      }
-    });
+function detect(now) {
+  if (!active || document.hidden || reviewing || !mesh || busy || now < nextDetection ||
+      camera.readyState < 2 || camera.currentTime === lastTime) return;
+  busy = true;
+  const requestGeneration = generation;
+  submittedGeneration = requestGeneration;
+  lastTime = camera.currentTime;
+  const detector = mesh;
+  const profile = performanceController.profile;
+  const started = performance.now();
+  const ratio = Math.min(1, profile.detectorSize / Math.max(camera.videoWidth, camera.videoHeight));
+  const w = Math.max(1, Math.round(camera.videoWidth * ratio));
+  const h = Math.max(1, Math.round(camera.videoHeight * ratio));
+  if (detectorInput.width !== w || detectorInput.height !== h) {
+    detectorInput.width = w; detectorInput.height = h;
   }
+  // A rejection or synchronous canvas/detector error must release the busy flag.
+  Promise.resolve().then(() => {
+    if (requestGeneration !== generation) return;
+    detectorContext.drawImage(camera, 0, 0, w, h);
+    return detector.send({ image: detectorInput });
+  }).catch(() => {
+    if (requestGeneration !== generation) return;
+    closeCamera();
+    mesh = null;
+    Promise.resolve(detector.close()).catch(() => {});
+    showIntro('No se pudo cargar el seguimiento facial. Revisá tu conexión y volvé a intentar.');
+  }).finally(() => {
+    busy = false;
+    if (requestGeneration !== generation) return;
+    detectorCost = .8 * detectorCost + .2 * (performance.now() - started);
+    nextDetection = started + Math.max(1000 / profile.detectionFps, detectorCost * 1.35);
+  });
+}
+function watchVideoFrames() {
+  if (typeof camera.requestVideoFrameCallback !== 'function') return;
+  const request = cameraRequest;
+  const tick = now => {
+    if (!active || request !== cameraRequest) return;
+    videoFrameId = camera.requestVideoFrameCallback(tick);
+    detect(now);
+  };
+  videoFrameId = camera.requestVideoFrameCallback(tick);
+}
+function frame(now) {
+  if (!active || document.hidden || reviewing) return;
+  frameId = requestAnimationFrame(frame);
+  // Advance a deadline instead of resetting it: 90/120 Hz screens still target 30 FPS.
+  if (now < nextRender - .5) return;
+  nextRender += 1000 / 30;
+  if (nextRender <= now) nextRender = now + 1000 / 30;
+  const started = performance.now();
+  if (typeof camera.requestVideoFrameCallback !== 'function') detect(now);
+  // Resizing clears WebGL's drawing buffer; apply changes before drawing, never after.
+  if (pendingQuality) { scene.setQuality(pendingQuality); pendingQuality = null; }
   scene.render(now);
   afterRender(now);
+  performanceController.observe(now, performance.now() - started, detectorCost);
 }
 async function openCamera(mode) {
   closeCamera();
-  const stream = await navigator.mediaDevices.getUserMedia({
-    audio: false, video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: { ideal: mode } }
-  });
-  const track = stream.getVideoTracks()[0];
-  facing = track.getSettings?.().facingMode || mode;
-  camera.classList.toggle('mirror', facing === 'user');
-  camera.srcObject = stream;
-  try { await camera.play(); }
-  catch (error) { closeCamera(); throw error; }
-  active = true;
-  frameId = requestAnimationFrame(frame);
+  const request = cameraRequest;
+  cameraOpening = true;
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: false, video: {
+        width: { ideal: 1280 }, height: { ideal: 720 },
+        frameRate: { ideal: 30, max: 30 }, facingMode: { ideal: mode }
+      }
+    });
+    if (request !== cameraRequest || document.hidden || reviewing) {
+      stream.getTracks().forEach(track => track.stop());
+      return false;
+    }
+    const track = stream.getVideoTracks()[0];
+    facing = track.getSettings?.().facingMode || mode;
+    camera.classList.toggle('mirror', facing === 'user');
+    camera.srcObject = stream;
+    await camera.play();
+    if (request !== cameraRequest || document.hidden || reviewing) {
+      stream.getTracks().forEach(track => track.stop());
+      return false;
+    }
+    active = true;
+    watchVideoFrames();
+    frameId = requestAnimationFrame(frame);
+    return true;
+  } catch (error) {
+    stream?.getTracks().forEach(track => track.stop());
+    if (request !== cameraRequest) return false;
+    closeCamera();
+    throw error;
+  } finally {
+    if (request === cameraRequest) cameraOpening = false;
+  }
+}
+async function resumeCamera() {
+  el('switch').disabled = el('shutter').disabled = true;
+  try { await openCamera(facing); }
+  catch {
+    closeCamera();
+    showIntro('No se pudo reactivar la cámara. Volvé a intentarlo.');
+  } finally { el('switch').disabled = el('shutter').disabled = false; }
 }
 function showIntro(message) {
   camera.hidden = overlay.hidden = true;
@@ -133,7 +198,10 @@ start.onclick = async () => {
     getDetector();
     openingCamera = true;
     if (!navigator.mediaDevices?.getUserMedia) throw new Error('Unavailable');
-    await openCamera(facing);
+    if (!await openCamera(facing)) {
+      showIntro('Volvé a activar la cámara para continuar.');
+      return;
+    }
     camera.hidden = overlay.hidden = false;
     el('intro').hidden = true; el('live').hidden = false;
     el('shutter').focus();
@@ -158,3 +226,26 @@ el('switch').onclick = async () => {
   } finally { el('switch').disabled = el('shutter').disabled = false; }
 };
 
+
+
+// Stop the hardware stream as well as the drawing loop during review/backgrounding.
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    resumeOnVisible = resumeOnVisible || (!reviewing && el('intro').hidden && (active || cameraOpening));
+    closeCamera();
+    el('shutter').disabled = el('switch').disabled = resumeOnVisible;
+  } else if (resumeOnVisible && !reviewing) {
+    resumeOnVisible = false;
+    void resumeCamera();
+  }
+});
+window.addEventListener('pagehide', () => {
+  resumeOnVisible = resumeOnVisible || (!reviewing && el('intro').hidden && (active || cameraOpening));
+  closeCamera();
+});
+window.addEventListener('pageshow', event => {
+  if (event.persisted && resumeOnVisible && !reviewing && !document.hidden) {
+    resumeOnVisible = false;
+    void resumeCamera();
+  }
+});

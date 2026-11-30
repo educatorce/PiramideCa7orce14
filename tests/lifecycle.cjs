@@ -1,0 +1,57 @@
+const fs = require('node:fs'), path = require('node:path'), assert = require('node:assert/strict');
+const read = name => fs.readFileSync(path.join(__dirname, '..', name), 'utf8');
+const makeController = new Function(read('performance.js').replace('export ', '') + ';return createPerformanceController')();
+const source = read('app.js').replace(/^import .*;\n/gm, '');
+const flush = async () => { for(let i=0;i<12;i++) await Promise.resolve(); };
+function harness(withVideoCallbacks) {
+  const elements = new Map(), events = {}, raf = new Map(), vfc = new Map(), streams = [], requests = [];
+  let serial = 0, now = 0, renders = 0, detections = 0, config, inFlight = 0, maxInFlight = 0, pendingDetection, deferDetection = false, pendingCamera, deferCamera = false;
+  function element(id) {
+    if (!elements.has(id)) elements.set(id, { hidden: id !== 'intro', disabled: false, textContent: '', currentTime: 0,
+      readyState: 4, videoWidth: 1280, videoHeight: 720, classList: { toggle(){} }, focus(){}, play: async()=>{},
+      getContext: ()=>({drawImage(){}}) });
+    return elements.get(id);
+  }
+  const camera = element('camera');
+  if(withVideoCallbacks) {
+    camera.requestVideoFrameCallback = cb => {const id=++serial;vfc.set(id,cb);return id};
+    camera.cancelVideoFrameCallback = id => vfc.delete(id);
+  }
+  const doc = {hidden:false,getElementById:element,createElement:()=>element('canvas'),addEventListener:(e,cb)=>events[e]=cb};
+  const scene = {reset(){},setQuality(){},track(){},render(){renders++}};
+  const detector = class {
+    setOptions(o){assert.equal(o.refineLandmarks,true)} onResults(cb){this.results=cb}
+    async send() {detections++;inFlight++;maxInFlight=Math.max(inFlight,maxInFlight);if(deferDetection) await new Promise(r=>pendingDetection=r);inFlight--;this.results({multiFaceLandmarks:[]});} close(){}
+  };
+  const navigator = {mediaDevices:{async getUserMedia(options){
+    requests.push(options); if(deferCamera) await new Promise(r=>pendingCamera=r);
+    const track={stopped:false,stop(){this.stopped=true},getSettings:()=>({facingMode:'user'})};
+    const stream={getTracks:()=>[track],getVideoTracks:()=>[track]};streams.push(stream);return stream;
+  }}};
+  const api = new Function('createScene','setupCapture','createPerformanceController','document','window','navigator','FaceMesh','performance','requestAnimationFrame','cancelAnimationFrame','setTimeout','clearTimeout',source)(
+    async()=>scene,c=>{config=c;return ()=>{}},makeController,doc,{addEventListener:(e,cb)=>events[e]=cb},navigator,detector,{now:()=>now},cb=>{const id=++serial;raf.set(id,cb);return id},id=>raf.delete(id),()=>0,()=>{});
+  return {element,doc,events,streams,requests,raf,vfc,get renders(){return renders},get detections(){return detections},get maxInFlight(){return maxInFlight},
+    start:()=>element('start').onclick(), review:v=>config.setReview(v),
+    deferDetection:v=>deferDetection=v, finishDetection:()=>pendingDetection(),
+    deferCamera:v=>deferCamera=v, finishCamera:()=>pendingCamera(),
+    async step(t,video=true){now=t;camera.currentTime=t/1000;if(video){const callbacks=[...vfc.values()];vfc.clear();for(const cb of callbacks)cb(t);}const callbacks=[...raf.values()];raf.clear();for(const cb of callbacks)cb(t);await flush();}
+  };
+}
+(async()=>{
+ for (const refresh of [60,90,120]) for(const callbacks of [false,true]) {
+  const h=harness(callbacks);await h.start();
+  assert.equal(h.requests[0].video.frameRate.max,30);
+  for(let frame=0;frame<refresh*4;frame++) await h.step(frame*1000/refresh,frame % Math.round(refresh/30)===0);
+  assert.ok(h.renders>=118 && h.renders<=122,`${refresh}Hz rendered ${h.renders} frames`);
+  assert.ok(h.detections>20 && h.detections<=81);
+  assert.equal(h.maxInFlight,1);
+  await h.review(true);assert.ok(h.streams.every(s=>s.getTracks()[0].stopped));assert.equal(h.raf.size,0);assert.equal(h.vfc.size,0);
+  await h.review(false);assert.equal(h.streams.length,2);assert.equal(h.streams[1].getTracks()[0].stopped,false);
+  h.doc.hidden=true;h.events.visibilitychange();assert.ok(h.streams[1].getTracks()[0].stopped);assert.equal(h.raf.size,0);
+  h.events.pagehide();h.doc.hidden=false;h.events.visibilitychange();await flush();assert.equal(h.streams.length,3,'resume after visibilitychange and pagehide');
+ }
+ const h=harness(true);await h.start();h.deferDetection(true);await h.step(0);await h.step(100);assert.equal(h.maxInFlight,1);assert.equal(h.detections,1);
+ await h.review(true);await h.review(false);await h.step(200);assert.equal(h.detections,1,'old detector call cannot overlap a new session');h.finishDetection();await flush();h.deferDetection(false);await h.step(300);assert.equal(h.detections,2);
+ h.doc.hidden=true;h.events.visibilitychange();h.deferCamera(true);h.doc.hidden=false;h.events.visibilitychange();await flush();h.doc.hidden=true;h.events.visibilitychange();h.finishCamera();await flush();assert.ok(h.streams.at(-1).getTracks()[0].stopped,'late camera grant must be released');
+ console.log('PASS 60/90/120 Hz, video callback and fallback, 30 FPS, serial detection, review pause/resume, visibility/pagehide, stale camera grant');
+})().catch(error=>{console.error(error);process.exitCode=1});
