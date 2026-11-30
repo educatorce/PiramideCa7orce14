@@ -1,16 +1,18 @@
-import { createScene } from './scene.js';
-import { setupCapture } from './capture.js';
-import { createPerformanceController } from './performance.js';
+import { createScene } from './scene.js?v=mobile-20261130';
+import { setupCapture } from './capture.js?v=mobile-20261130';
+import { createPerformanceController } from './performance.js?v=mobile-20261130';
 
 const el = id => document.getElementById(id);
 const camera = el('camera'), overlay = el('overlay'), start = el('start');
-let scenePromise, scene, mesh, active = false, reviewing = false, busy = false;
+let scenePromise, detectorPromise, scene, mesh, active = false, reviewing = false, busy = false;
 let generation = 0, submittedGeneration = -1, lastTime = -1, facing = 'user';
+const mobile = matchMedia('(pointer: coarse)').matches;
 const detectorInput = document.createElement('canvas');
 const detectorContext = detectorInput.getContext('2d', { alpha: false });
 let pendingQuality;
-const performanceController = createPerformanceController(profile => { pendingQuality = profile; });
+const performanceController = createPerformanceController(profile => { pendingQuality = profile; }, mobile ? 0 : 1);
 let nextRender = 0, nextDetection = 0, detectorCost = 40;
+let detectionTimer = null;
 let frameId, videoFrameId, cameraRequest = 0, resumeOnVisible = false;
 let cameraOpening = false;
 let noticeTimer;
@@ -27,6 +29,7 @@ function resetTracking() {
   nextRender = 0;
   performanceController.reset();
   scene?.reset();
+  el('tracking').textContent = 'Preparando seguimiento…';
   el('tracking').hidden = false;
 }
 function closeCamera() {
@@ -34,6 +37,7 @@ function closeCamera() {
   cameraRequest++;
   cameraOpening = false;
   cancelAnimationFrame(frameId);
+  clearTimeout(detectionTimer); detectionTimer = null;
   if (videoFrameId !== undefined) camera.cancelVideoFrameCallback?.(videoFrameId);
   videoFrameId = undefined;
   resetTracking();
@@ -64,7 +68,7 @@ function getScene() {
   return scenePromise;
 }
 function getDetector() {
-  if (mesh) return mesh;
+  if (detectorPromise) return detectorPromise;
   const detector = new FaceMesh({
     locateFile: name => 'https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh@0.4.1633559619/' + name
   });
@@ -73,10 +77,17 @@ function getDetector() {
     if (!active || reviewing || submittedGeneration !== generation) return;
     const points = result.multiFaceLandmarks?.[0];
     scene.track(points, facing === 'user');
+    el('tracking').textContent = 'Mirá a cámara';
     el('tracking').hidden = Boolean(points);
   });
   mesh = detector;
-  return mesh;
+  // Download/configure the model separately from the first measured inference.
+  detectorPromise = Promise.resolve().then(() => detector.initialize()).catch(error => {
+    mesh = null; detectorPromise = null;
+    Promise.resolve(detector.close()).catch(() => {});
+    throw error;
+  });
+  return detectorPromise;
 }
 function detect(now) {
   if (!active || document.hidden || reviewing || !mesh || busy || now < nextDetection - 1 ||
@@ -89,7 +100,9 @@ function detect(now) {
   const profile = performanceController.profile;
   // Reserve the next slot when submitting, not after inference completes.
   // Keep a stable cadence despite small callback timing differences.
-  const interval = 1000 / profile.detectionFps;
+  // Fast devices keep the 30 Hz target. Slow inference gets a short idle budget
+  // so it cannot consume every available frame on a mobile CPU/GPU.
+  const interval = Math.max(1000 / profile.detectionFps, detectorCost > 45 ? detectorCost * 1.2 : 0);
   nextDetection = Math.max(nextDetection + interval, now + interval - 1);
   const started = performance.now();
   const ratio = Math.min(1, profile.detectorSize / Math.max(camera.videoWidth, camera.videoHeight));
@@ -106,7 +119,7 @@ function detect(now) {
   }).catch(() => {
     if (requestGeneration !== generation) return;
     closeCamera();
-    mesh = null;
+    mesh = null; detectorPromise = null;
     Promise.resolve(detector.close()).catch(() => {});
     showIntro('No se pudo cargar el seguimiento facial. Revisá tu conexión y volvé a intentar.');
   }).finally(() => {
@@ -114,10 +127,18 @@ function detect(now) {
     if (requestGeneration === generation) {
       detectorCost = .8 * detectorCost + .2 * (performance.now() - started);
     }
-    // If a fresh camera frame arrived during inference, consume it immediately.
-    // busy + currentTime prevent overlapping work or processing a frame twice.
-    detect(performance.now());
+    // The next animation/video callback schedules work in another task.
+    // Never recurse from a promise: rendering and input must get a turn.
   });
+}
+function scheduleDetection() {
+  if (!active || busy || detectionTimer !== null || document.hidden || reviewing) return;
+  const request = cameraRequest;
+  // Yield to the browser between inference calls, including synchronous WASM work.
+  detectionTimer = setTimeout(() => {
+    detectionTimer = null;
+    if (request === cameraRequest) detect(performance.now());
+  }, 0);
 }
 function watchVideoFrames() {
   if (typeof camera.requestVideoFrameCallback !== 'function') return;
@@ -125,7 +146,7 @@ function watchVideoFrames() {
   const tick = now => {
     if (!active || request !== cameraRequest) return;
     videoFrameId = camera.requestVideoFrameCallback(tick);
-    detect(performance.now());
+    scheduleDetection();
   };
   videoFrameId = camera.requestVideoFrameCallback(tick);
 }
@@ -137,11 +158,13 @@ function frame(now) {
   nextRender += 1000 / 30;
   if (nextRender <= now) nextRender = now + 1000 / 30;
   const started = performance.now();
-  if (typeof camera.requestVideoFrameCallback !== 'function') detect(performance.now());
   // Resizing clears WebGL's drawing buffer; apply changes before drawing, never after.
   if (pendingQuality) { scene.setQuality(pendingQuality); pendingQuality = null; }
   scene.render(now);
   afterRender(now);
+  // Some browsers expose rVFC but stop delivering callbacks. Keep a live fallback
+  // even when that API exists; busy/currentTime still deduplicate every image.
+  scheduleDetection();
   performanceController.observe(now, performance.now() - started, detectorCost);
 }
 async function openCamera(mode) {
@@ -152,7 +175,7 @@ async function openCamera(mode) {
   try {
     stream = await navigator.mediaDevices.getUserMedia({
       audio: false, video: {
-        width: { ideal: 1280 }, height: { ideal: 720 },
+        width: { ideal: mobile ? 960 : 1280 }, height: { ideal: mobile ? 540 : 720 },
         frameRate: { ideal: 30, max: 30 }, facingMode: { ideal: mode }
       }
     });
@@ -201,9 +224,10 @@ start.onclick = async () => {
   start.disabled = true; el('start-label').textContent = 'Activando…'; notify('');
   let openingCamera = false;
   try {
-    await getScene();
-    getDetector();
+    el('start-label').textContent = 'Cargando filtro…';
+    await Promise.all([getScene(), getDetector()]);
     openingCamera = true;
+    el('start-label').textContent = 'Activando cámara…';
     if (!navigator.mediaDevices?.getUserMedia) throw new Error('Unavailable');
     if (!await openCamera(facing)) {
       showIntro('Volvé a activar la cámara para continuar.');

@@ -6,8 +6,8 @@ const PROFILES = [
   { pixelRatio: 1.5, detectorSize: 480, detectionFps: 30, width: 720, height: 1280, fps: 30 }
 ];
 
-export function createPerformanceController(onChange = () => {}) {
-  let level = 1, start = null, frames = 0, work = 0, detection = 0;
+export function createPerformanceController(onChange = () => {}, initialLevel = 1) {
+  let level = initialLevel, start = null, frames = 0, work = 0, detection = 0;
   let slow = 0, fast = 0;
   function reset() {
     start = null; frames = work = detection = 0;

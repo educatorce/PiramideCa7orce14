@@ -1,6 +1,8 @@
 const fs = require('node:fs'), path = require('node:path'), assert = require('node:assert/strict');
 const source = fs.readFileSync(path.join(__dirname, '../performance.js'), 'utf8').replace('export ', '');
 const createPerformanceController = new Function(source + ';return createPerformanceController')();
+const conservative=createPerformanceController(()=>{},0);
+assert.equal(conservative.profile.pixelRatio,1);assert.equal(conservative.profile.detectorSize,320);
 const changes = [];
 const controller = createPerformanceController(profile => changes.push(profile));
 let time = 0;

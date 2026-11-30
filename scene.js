@@ -139,7 +139,7 @@ function expressiveOpening(left, right, samples) {
 }
 
 export async function createScene(canvas, video) {
-  const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
+  const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: !matchMedia('(pointer: coarse)').matches });
   try {
     return setup(renderer, createPyramid(renderer.capabilities.getMaxAnisotropy()), canvas, video);
   } catch (error) {

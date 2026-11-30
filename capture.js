@@ -1,4 +1,4 @@
-import { cover } from './scene.js';
+import { cover } from './scene.js?v=mobile-20261130';
 
 const LIMIT = 10000;
 const HOLD = 320;
