@@ -58,7 +58,7 @@ function pose(points, video, w, h, mirrored, neutral) {
   }
   outline.push({ x: chin.x, y: base });
   // Track the entire gesture for coverage, but rotate the visible shell only a little.
-  const shellYaw = .29 * Math.tanh(yaw);
+  const shellYaw = .72 * Math.tanh(yaw);
   const shellPitch = .15 * Math.tanh(Math.max(0, pitch - .20));
   const shellRoll = .38 * Math.tanh(roll / .55);
   const { hull, pivotX, pivotY } = pyramidProfile(shellYaw,shellPitch);
