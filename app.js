@@ -122,11 +122,11 @@ function showIntro(message) {
   camera.hidden = overlay.hidden = true;
   el('live').hidden = true;
   el('intro').hidden = false;
-  start.disabled = false; start.textContent = 'Activar cámara';
+  start.disabled = false; el('start-label').textContent = 'Activar cámara';
   notify(message);
 }
 start.onclick = async () => {
-  start.disabled = true; start.textContent = 'Activando…'; notify('');
+  start.disabled = true; el('start-label').textContent = 'Activando…'; notify('');
   let openingCamera = false;
   try {
     await getScene();

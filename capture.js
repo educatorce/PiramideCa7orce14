@@ -8,6 +8,48 @@ export function setupCapture({ camera, overlay, render, setReview, notify }) {
   const shutter = el('shutter'), flip = el('switch'), hint = el('instruction');
   const photo = el('photo'), clip = el('clip'), share = el('share');
   const canRecord = typeof MediaRecorder !== 'undefined' && typeof HTMLCanvasElement.prototype.captureStream === 'function';
+  const audioButton = el('audio-toggle');
+  audioButton.hidden = !canRecord;
+  let microphone = null, audioRequest = 0;
+  function releaseMicrophone() {
+    audioRequest++;
+    microphone?.getTracks().forEach(track => track.stop());
+    microphone = null;
+    audioButton.setAttribute('aria-pressed', 'false');
+    audioButton.textContent = 'Audio desactivado';
+  }
+  audioButton.onclick = async () => {
+    if (microphone) { releaseMicrophone(); return; }
+    const request = ++audioRequest;
+    audioButton.disabled = shutter.disabled = flip.disabled = true;
+    audioButton.textContent = 'Activando audio…';
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+      if (request !== audioRequest || document.hidden) {
+        stream.getTracks().forEach(track => track.stop());
+        return;
+      }
+      if (!stream.getAudioTracks().some(track => track.readyState === 'live')) {
+        stream.getTracks().forEach(track => track.stop());
+        throw new Error('No microphone');
+      }
+      microphone = stream;
+      audioButton.setAttribute('aria-pressed', 'true');
+      audioButton.textContent = 'Audio activado';
+      for (const track of stream.getAudioTracks()) track.onended = () => {
+        if (microphone !== stream) return;
+        releaseMicrophone();
+        stopRecording(true);
+        notify('Se perdió el micrófono. Volvé a activar el audio.');
+      };
+    } catch {
+      releaseMicrophone();
+      notify('No se pudo activar el micrófono. Revisá el permiso y volvé a intentar.');
+    } finally {
+      audioButton.disabled = shutter.disabled = flip.disabled = false;
+      if (!microphone) audioButton.textContent = 'Audio desactivado';
+    }
+  };
   const idleHint = canRecord ? 'Tocá para foto · Mantené para video' : 'Tocá para sacar una foto';
   hint.textContent = idleHint;
   const output = document.createElement('canvas');
@@ -32,6 +74,7 @@ export function setupCapture({ camera, overlay, render, setReview, notify }) {
     hint.textContent = idleHint;
     flip.disabled = false;
     shutter.disabled = false;
+    audioButton.disabled = false;
   }
 
   function show(blob, isVideo) {
@@ -45,6 +88,7 @@ export function setupCapture({ camera, overlay, render, setReview, notify }) {
     el('again').textContent = isVideo ? 'Volver a grabar' : 'Volver a sacar';
     share.hidden = !navigator.canShare?.({ files: [file] });
     phase = 'review';
+    releaseMicrophone();
     setReview(true);
     if (isVideo) clip.play().catch(() => {});
     (share.hidden ? el('save') : share).focus();
@@ -76,7 +120,12 @@ export function setupCapture({ camera, overlay, render, setReview, notify }) {
       render(performance.now());
       compose();
       stream = output.captureStream(30);
-      const mimeType = ['video/mp4', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm']
+      const withAudio = Boolean(microphone);
+      if (microphone) {
+        for (const track of microphone.getAudioTracks()) stream.addTrack(track.clone());
+      }
+      const mimeType = (withAudio ? ['video/mp4', 'video/webm;codecs=vp8,opus', 'video/webm'] :
+        ['video/mp4', 'video/webm;codecs=vp8', 'video/webm'])
         .find(type => MediaRecorder.isTypeSupported(type));
       const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : {});
       const current = { recorder, discard: false };
@@ -89,6 +138,7 @@ export function setupCapture({ camera, overlay, render, setReview, notify }) {
       };
       recorder.onstop = () => {
         stream.getTracks().forEach(track => track.stop());
+        releaseMicrophone();
         resetControls();
         session = null;
         phase = 'idle';
@@ -106,6 +156,7 @@ export function setupCapture({ camera, overlay, render, setReview, notify }) {
     } catch {
       stream?.getTracks().forEach(track => track.stop());
       press = null;
+      releaseMicrophone();
       resetControls();
       notify('Este navegador no pudo iniciar el video. Podés sacar una foto.');
     }
@@ -115,6 +166,7 @@ export function setupCapture({ camera, overlay, render, setReview, notify }) {
     if (phase !== 'idle' || press !== null || shutter.disabled || camera.readyState < 2) return false;
     press = id;
     flip.disabled = true;
+    audioButton.disabled = true;
     if (canRecord) holdTimer = setTimeout(record, HOLD);
     return true;
   }
@@ -124,7 +176,7 @@ export function setupCapture({ camera, overlay, render, setReview, notify }) {
     clearTimeout(holdTimer);
     if (phase === 'recording') stopRecording(cancelled);
     else if (phase === 'idle' && !cancelled) takePhoto();
-    else if (phase === 'idle') flip.disabled = false;
+    else if (phase === 'idle') { flip.disabled = audioButton.disabled = false; }
   }
 
   shutter.addEventListener('pointerdown', e => {
@@ -144,7 +196,10 @@ export function setupCapture({ camera, overlay, render, setReview, notify }) {
     if (e.detail === 0 && begin('assistive')) end('assistive');
   });
   window.addEventListener('blur', () => end(press, true));
-  document.addEventListener('visibilitychange', () => { if (document.hidden) end(press, true); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { end(press, true); releaseMicrophone(); }
+  });
+  window.addEventListener('pagehide', () => { end(press, true); releaseMicrophone(); });
 
   el('save').onclick = () => {
     const a = document.createElement('a');

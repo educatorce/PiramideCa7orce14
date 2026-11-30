@@ -16,12 +16,12 @@
     <canvas id="overlay" aria-hidden="true" hidden></canvas>
     <section id="intro" aria-labelledby="title">
       <header><h1 id="title"><img src="assets/logo-catorce.png" alt="CA7ORCE" class="brand-logo"></h1></header>
-      <footer><button id="start" class="primary">Activar cámara</button>
+      <footer><button id="start"><span class="start-circle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h4l2-3h4l2 3h4v13H4z"/><circle cx="12" cy="13" r="4"/></svg></span><span id="start-label">Activar cámara</span></button>
         <p>Las imágenes se procesan en tu teléfono y no se envían a ningún servidor.</p></footer>
     </section>
     <section id="live" aria-label="Captura" hidden>
       <span id="tracking" class="badge">Mirá a cámara</span>
-      <div class="dock"><p id="instruction"></p>
+      <div class="dock"><button id="audio-toggle" type="button" aria-pressed="false" hidden>Audio desactivado</button><p id="instruction"></p>
         <div class="buttons">
           <button id="shutter" aria-label="Capturar" aria-describedby="instruction"><span></span></button>
           <button id="switch" aria-label="Cambiar cámara" title="Cambiar cámara">
