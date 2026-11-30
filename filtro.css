@@ -43,8 +43,6 @@ button:disabled { opacity: .55; cursor: wait; }
   #start:hover .start-circle { background: rgba(247, 244, 250, .08); }
 }
 #start:active .start-circle { background: rgba(247, 244, 250, .16); }
-#audio-toggle { padding: 8px 14px; margin-bottom: 10px; font-size: 12px; background: #18161ecc; }
-#audio-toggle[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
 #tracking, #notice { position: absolute; top: 5%; left: 50%; transform: translateX(-50%); background: #14131bdc; border-radius: 16px; padding: 8px 13px; font-size: 13px; text-align: center; }
 #notice { z-index: 3; top: 24%; margin: 0; width: max-content; max-width: 88%; }
 .dock, .actions { position: absolute; bottom: 0; left: 0; width: 100%; padding: 24px 12px max(20px, env(safe-area-inset-bottom)); text-align: center; background: linear-gradient(transparent,#07070acc); }
@@ -60,5 +58,3 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 #photo, #clip { width: 100%; min-height: 0; flex: 1; object-fit: contain; }
 .actions { position: static; padding: 10px 6px; background: #17151a; display: flex; flex-wrap: wrap; justify-content: center; gap: 5px; }
 .actions button { padding-inline: 12px; }
-
-
