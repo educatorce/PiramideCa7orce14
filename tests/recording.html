@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Prueba de audio grabado</title>
+<style>body{font:16px system-ui;max-width:600px;margin:30px auto;padding:12px}button{padding:12px;margin:6px}video,canvas,img{max-width:100%;max-height:250px}[hidden]{display:none!important}</style>
+<h1>Prueba del archivo de video con audio</h1>
+<p>Genera un tono sintético. No solicita cámara ni micrófono. Verifica la grabación y el audio decodificado de la vista previa usando el código del filtro.</p>
+<button id="run">Iniciar prueba</button>
+<output id="result">Esperando</output>
+<p id="notice" role="status" hidden></p>
+<video id="camera" muted playsinline hidden></video>
+<canvas id="overlay" width="180" height="320" hidden></canvas>
+<div id="live"><p id="instruction"></p><button id="shutter">Capturar</button><button id="switch">Cambiar</button></div>
+<img id="photo" hidden alt="Captura">
+<video id="clip" controls playsinline hidden></video>
+<button id="share" hidden>Compartir</button><button id="save">Guardar</button><button id="again">Volver a grabar</button>
+<script type="module">
+import {setupCapture} from '../capture.js?v=audio-20261130';
+const el=id=>document.getElementById(id);
+const camera=el('camera'),clip=el('clip'),result=el('result');
+const source=document.createElement('canvas');source.width=180;source.height=320;
+const context=source.getContext('2d');
+let audio, oscillator, afterRender, analysing=false;
+function render(now){context.fillStyle=`hsl(${now/15%360},60%,40%)`;context.fillRect(0,0,180,320);context.fillStyle='white';context.fillText('Prueba de video',20,160)}
+async function analyseRecording(){
+ if(analysing)return;analysing=true;
+ try{
+  await clip.play();
+  const node=audio.createMediaElementSource(clip),analyser=audio.createAnalyser(),silent=audio.createGain();
+  analyser.fftSize=2048;silent.gain.value=0;node.connect(analyser);analyser.connect(silent);silent.connect(audio.destination);
+  const samples=new Float32Array(analyser.fftSize);let maximum=0;
+  const end=performance.now()+1200;
+  while(performance.now()<end){await new Promise(resolve=>setTimeout(resolve,40));analyser.getFloatTimeDomainData(samples);let square=0;for(const n of samples)square+=n*n;maximum=Math.max(maximum,Math.sqrt(square/samples.length));}
+  const blob=await (await fetch(clip.src)).blob();
+  if(maximum<.01)throw Error('El audio grabado no contiene el tono de prueba: RMS '+maximum);
+  if(clip.muted || clip.volume!==1)throw Error('La vista previa quedó silenciada');
+  result.textContent=`PASS — sonido decodificado, RMS ${maximum.toFixed(3)}, ${blob.type}, ${blob.size} bytes`;
+  clip.pause();oscillator.stop();node.disconnect();analyser.disconnect();silent.disconnect();
+ }catch(error){result.textContent='FAIL — '+error.message;}
+}
+const notify=message=>{el('notice').textContent=message;el('notice').hidden=!message};
+afterRender=setupCapture({camera,overlay:el('overlay'),render,notify,
+ getRecordingProfile:()=>({width:180,height:320,fps:30}),
+ requestMicrophone:async()=>{const destination=audio.createMediaStreamDestination();oscillator=audio.createOscillator();const gain=audio.createGain();gain.gain.value=.2;oscillator.frequency.value=440;oscillator.connect(gain);gain.connect(destination);oscillator.start();return destination.stream},
+ setReview:value=>{if(value){el('live').hidden=true;void analyseRecording()}}
+});
+function frame(now){render(now);afterRender(now);requestAnimationFrame(frame)}requestAnimationFrame(frame);
+el('run').onclick=async()=>{
+ el('run').disabled=true;result.textContent='Grabando tono de prueba…';
+ try{
+  audio=new AudioContext();await audio.resume();
+  camera.srcObject=source.captureStream(30);await camera.play();
+  el('shutter').dispatchEvent(new KeyboardEvent('keydown',{key:' ',bubbles:true}));
+  setTimeout(()=>el('shutter').dispatchEvent(new KeyboardEvent('keyup',{key:' ',bubbles:true})),2000);
+ }catch(error){result.textContent='FAIL — '+error.message}
+};
+</script>
+</html>

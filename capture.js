@@ -1,9 +1,10 @@
-import { cover } from './scene.js?v=mobile-20261130';
+import { cover } from './scene.js?v=audio-20261130';
 
 const LIMIT = 10000;
 const HOLD = 320;
 
-export function setupCapture({ camera, overlay, render, setReview, notify, getRecordingProfile = () => ({ width: 720, height: 1280, fps: 30 }) }) {
+export function setupCapture({ camera, overlay, render, setReview, notify, getRecordingProfile = () => ({ width: 720, height: 1280, fps: 30 }),
+  requestMicrophone = () => navigator.mediaDevices.getUserMedia({ audio: true, video: false }) }) {
   const el = id => document.getElementById(id);
   const shutter = el('shutter'), flip = el('switch'), hint = el('instruction');
   const photo = el('photo'), clip = el('clip'), share = el('share');
@@ -53,7 +54,13 @@ export function setupCapture({ camera, overlay, render, setReview, notify, getRe
     phase = 'review';
     releaseMicrophone();
     setReview(true);
-    if (isVideo) clip.play().catch(() => {});
+    if (isVideo) {
+      clip.muted = false;
+      clip.defaultMuted = false;
+      clip.volume = 1;
+      clip.removeAttribute('muted');
+      clip.play().catch(() => notify('Tocá ▶ en el video para reproducirlo con sonido.'));
+    }
     (share.hidden ? el('save') : share).focus();
   }
 
@@ -84,7 +91,7 @@ export function setupCapture({ camera, overlay, render, setReview, notify, getRe
     const request = ++audioRequest;
     let stream;
     try {
-      const mic = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+      const mic = await requestMicrophone();
       if (request !== audioRequest || phase !== 'requesting' || press === null || document.hidden) {
         mic.getTracks().forEach(track => track.stop());
         return;
@@ -103,14 +110,29 @@ export function setupCapture({ camera, overlay, render, setReview, notify, getRe
       render(performance.now());
       compose();
       stream = output.captureStream(profile.fps);
-      const withAudio = Boolean(microphone);
-      if (microphone) {
-        for (const track of microphone.getAudioTracks()) stream.addTrack(track.clone());
+      for (const track of microphone.getAudioTracks()) {
+        if (track.readyState !== 'live') continue;
+        track.enabled = true;
+        stream.addTrack(track);
       }
-      const mimeType = (withAudio ? ['video/mp4', 'video/webm;codecs=vp8,opus', 'video/webm'] :
-        ['video/mp4', 'video/webm;codecs=vp8', 'video/webm'])
-        .find(type => MediaRecorder.isTypeSupported(type));
-      const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : {});
+      if (!stream.getAudioTracks().length) throw new Error('No microphone');
+      // Prefer a complete audio/video codec pair. A generic MP4 support check
+      // does not tell us which audio codec will be selected by that browser.
+      const formats = [
+        'video/mp4;codecs=avc1.42E01E,mp4a.40.2',
+        'video/webm;codecs=vp8,opus',
+        'video/webm;codecs=vp9,opus',
+        'video/webm', 'video/mp4'
+      ];
+      let recorder;
+      for (const mimeType of formats) {
+        if (!MediaRecorder.isTypeSupported(mimeType)) continue;
+        try {
+          recorder = new MediaRecorder(stream, { mimeType, audioBitsPerSecond: 128000 });
+          break;
+        } catch { /* Try the next supported container/codec pair. */ }
+      }
+      if (!recorder) recorder = new MediaRecorder(stream, { audioBitsPerSecond: 128000 });
       const current = { recorder, discard: false };
       const chunks = [];
       recorder.ondataavailable = event => { if (event.data.size) chunks.push(event.data); };
@@ -159,6 +181,7 @@ export function setupCapture({ camera, overlay, render, setReview, notify, getRe
     press = null;
     clearTimeout(holdTimer);
     if (phase === 'requesting') {
+      if (!cancelled) notify('Micrófono en preparación. Cuando termines de dar permiso, mantené presionado otra vez para grabar.');
       releaseMicrophone();
       phase = 'idle';
       resetControls();

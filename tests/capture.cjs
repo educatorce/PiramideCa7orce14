@@ -21,8 +21,8 @@ let requests=0, deny=false, pendingResolve=null, pending=false;
 Object.defineProperty(global,'navigator',{value:{canShare:()=>false,mediaDevices:{async getUserMedia(){requests++; if(deny)throw Error('Denied');if(pending)return new Promise(r=>pendingResolve=r);return new Stream(true)}}}});
 let recorded, recordedSize, recordingProfile = { width: 720, height: 1280, fps: 30 };
 global.MediaRecorder=class{
- static isTypeSupported(){return true}
- constructor(stream,options){recorded=stream;this.mimeType=options.mimeType;this.state='inactive'}
+ static isTypeSupported(type){return !type.startsWith('video/mp4;')} 
+ constructor(stream,options){recorded=stream;this.mimeType=options.mimeType;this.state='inactive';assert.equal(options.audioBitsPerSecond,128000);assert.match(this.mimeType,/opus/)}
  start(){this.state='recording'}
  stop(){this.state='inactive';this.ondataavailable({data:new Blob(['clip'],{type:this.mimeType})});this.onstop()}
 };
@@ -34,7 +34,7 @@ const el=id=>document.getElementById(id);
  const down=()=>el('shutter').listeners.pointerdown({button:0,pointerId:1});
  const up=()=>el('shutter').listeners.pointerup({pointerId:1});
  deny=true;down();await sleep(350);up();assert.match(notices.pop(),/micrófono/);assert.equal(recorded,undefined);
- deny=false;down();await sleep(350);assert.equal(recorded.getAudioTracks().length,1);up();
+ deny=false;down();await sleep(350);assert.equal(recorded.getAudioTracks().length,1);assert.equal(recorded.getAudioTracks()[0],tracks.at(-1),'use the live microphone track directly');up();assert.equal(el('clip').muted,false);assert.equal(el('clip').volume,1);
  assert.ok(tracks.every(t=>t.readyState==='ended'));
  await el('again').onclick();recordingProfile={width:540,height:960,fps:30};down();await sleep(350);assert.deepEqual(recordedSize,[540,960]);recordingProfile={width:720,height:1280,fps:30};afterRender(performance.now());assert.deepEqual(recordedSize,[540,960]);assert.equal(recorded.getAudioTracks().length,1);up();
  await el('again').onclick();const before=requests;down();up();await sleep(0);assert.equal(requests,before);
@@ -43,5 +43,6 @@ const el=id=>document.getElementById(id);
  pending=false;down();await sleep(350);assert.equal(recorded.getAudioTracks().length,1);up();
  await el('again').onclick();pending=true;down();await sleep(350);document.hidden=true;events.get('visibilitychange')();
  const hiddenStream=new Stream(true);pendingResolve(hiddenStream);await sleep(0);assert.ok(hiddenStream.getTracks().every(t=>t.readyState==='ended'));
- console.log('PASS automatic mic, repeated recordings, denied permission, photo without mic, cleanup, cancellation and hidden page');
+ el('clip').play=()=>Promise.reject(Object.assign(Error('autoplay blocked'),{name:'NotAllowedError'}));document.hidden=false;pending=false;await el('again').onclick();down();await sleep(350);up();await sleep(0);assert.match(notices.at(-1),/reproducirlo con sonido/);
+ console.log('PASS explicit audio codec, direct mic track, unmuted preview, autoplay notice, automatic mic, repeated recordings, denied permission, photo without mic, cleanup, cancellation and hidden page');
 })().catch(e=>{console.error(e);process.exitCode=1});
