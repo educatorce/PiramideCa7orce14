@@ -34,7 +34,7 @@ function harness(withVideoCallbacks) {
     start:()=>element('start').onclick(), review:v=>config.setReview(v),
     deferDetection:v=>deferDetection=v, finishDetection:()=>pendingDetection(),
     deferCamera:v=>deferCamera=v, finishCamera:()=>pendingCamera(),
-    async step(t,video=true){now=t;camera.currentTime=t/1000;if(video){const callbacks=[...vfc.values()];vfc.clear();for(const cb of callbacks)cb(t);}const callbacks=[...raf.values()];raf.clear();for(const cb of callbacks)cb(t);await flush();}
+    async step(t,video=true){now=t;if(video)camera.currentTime=t/1000;if(video){const callbacks=[...vfc.values()];vfc.clear();for(const cb of callbacks)cb(t);}const callbacks=[...raf.values()];raf.clear();for(const cb of callbacks)cb(t);await flush();}
   };
 }
 (async()=>{
@@ -43,7 +43,7 @@ function harness(withVideoCallbacks) {
   assert.equal(h.requests[0].video.frameRate.max,30);
   for(let frame=0;frame<refresh*4;frame++) await h.step(frame*1000/refresh,frame % Math.round(refresh/30)===0);
   assert.ok(h.renders>=118 && h.renders<=122,`${refresh}Hz rendered ${h.renders} frames`);
-  assert.ok(h.detections>20 && h.detections<=81);
+  assert.ok(h.detections>=118 && h.detections<=121, `${refresh}Hz tracking only updated ${h.detections} times`);
   assert.equal(h.maxInFlight,1);
   await h.review(true);assert.ok(h.streams.every(s=>s.getTracks()[0].stopped));assert.equal(h.raf.size,0);assert.equal(h.vfc.size,0);
   await h.review(false);assert.equal(h.streams.length,2);assert.equal(h.streams[1].getTracks()[0].stopped,false);
@@ -51,7 +51,7 @@ function harness(withVideoCallbacks) {
   h.events.pagehide();h.doc.hidden=false;h.events.visibilitychange();await flush();assert.equal(h.streams.length,3,'resume after visibilitychange and pagehide');
  }
  const h=harness(true);await h.start();h.deferDetection(true);await h.step(0);await h.step(100);assert.equal(h.maxInFlight,1);assert.equal(h.detections,1);
- await h.review(true);await h.review(false);await h.step(200);assert.equal(h.detections,1,'old detector call cannot overlap a new session');h.finishDetection();await flush();h.deferDetection(false);await h.step(300);assert.equal(h.detections,2);
+ await h.review(true);await h.review(false);await h.step(200);assert.equal(h.detections,1,'old detector call cannot overlap a new session');h.deferDetection(false);h.finishDetection();await flush();assert.equal(h.detections,2,'a fresh frame waiting on inference starts without waiting for another camera callback');await h.step(300);assert.equal(h.detections,3);
  h.doc.hidden=true;h.events.visibilitychange();h.deferCamera(true);h.doc.hidden=false;h.events.visibilitychange();await flush();h.doc.hidden=true;h.events.visibilitychange();h.finishCamera();await flush();assert.ok(h.streams.at(-1).getTracks()[0].stopped,'late camera grant must be released');
- console.log('PASS 60/90/120 Hz, video callback and fallback, 30 FPS, serial detection, review pause/resume, visibility/pagehide, stale camera grant');
+ console.log('PASS 60/90/120 Hz, video callback and fallback, 30 FPS, 30 Hz tracking, serial detection with immediate fresh-frame catch-up, review pause/resume, visibility/pagehide, stale camera grant');
 })().catch(error=>{console.error(error);process.exitCode=1});

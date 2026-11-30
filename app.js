@@ -79,7 +79,7 @@ function getDetector() {
   return mesh;
 }
 function detect(now) {
-  if (!active || document.hidden || reviewing || !mesh || busy || now < nextDetection ||
+  if (!active || document.hidden || reviewing || !mesh || busy || now < nextDetection - 1 ||
       camera.readyState < 2 || camera.currentTime === lastTime) return;
   busy = true;
   const requestGeneration = generation;
@@ -87,6 +87,10 @@ function detect(now) {
   lastTime = camera.currentTime;
   const detector = mesh;
   const profile = performanceController.profile;
+  // Reserve the next slot when submitting, not after inference completes.
+  // Keep a stable cadence despite small callback timing differences.
+  const interval = 1000 / profile.detectionFps;
+  nextDetection = Math.max(nextDetection + interval, now + interval - 1);
   const started = performance.now();
   const ratio = Math.min(1, profile.detectorSize / Math.max(camera.videoWidth, camera.videoHeight));
   const w = Math.max(1, Math.round(camera.videoWidth * ratio));
@@ -107,9 +111,12 @@ function detect(now) {
     showIntro('No se pudo cargar el seguimiento facial. Revisá tu conexión y volvé a intentar.');
   }).finally(() => {
     busy = false;
-    if (requestGeneration !== generation) return;
-    detectorCost = .8 * detectorCost + .2 * (performance.now() - started);
-    nextDetection = started + Math.max(1000 / profile.detectionFps, detectorCost * 1.35);
+    if (requestGeneration === generation) {
+      detectorCost = .8 * detectorCost + .2 * (performance.now() - started);
+    }
+    // If a fresh camera frame arrived during inference, consume it immediately.
+    // busy + currentTime prevent overlapping work or processing a frame twice.
+    detect(performance.now());
   });
 }
 function watchVideoFrames() {
@@ -118,7 +125,7 @@ function watchVideoFrames() {
   const tick = now => {
     if (!active || request !== cameraRequest) return;
     videoFrameId = camera.requestVideoFrameCallback(tick);
-    detect(now);
+    detect(performance.now());
   };
   videoFrameId = camera.requestVideoFrameCallback(tick);
 }
@@ -130,7 +137,7 @@ function frame(now) {
   nextRender += 1000 / 30;
   if (nextRender <= now) nextRender = now + 1000 / 30;
   const started = performance.now();
-  if (typeof camera.requestVideoFrameCallback !== 'function') detect(now);
+  if (typeof camera.requestVideoFrameCallback !== 'function') detect(performance.now());
   // Resizing clears WebGL's drawing buffer; apply changes before drawing, never after.
   if (pendingQuality) { scene.setQuality(pendingQuality); pendingQuality = null; }
   scene.render(now);

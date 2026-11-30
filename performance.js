@@ -1,8 +1,9 @@
 // Adapt to measured work, independently of device names or touch support.
+// Reduce pixel workload before reducing the rate at which we follow the face.
 const PROFILES = [
-  { pixelRatio: 1, detectorSize: 320, detectionFps: 12, width: 540, height: 960, fps: 30 },
-  { pixelRatio: 1.25, detectorSize: 400, detectionFps: 16, width: 720, height: 1280, fps: 30 },
-  { pixelRatio: 1.5, detectorSize: 480, detectionFps: 20, width: 720, height: 1280, fps: 30 }
+  { pixelRatio: 1, detectorSize: 320, detectionFps: 30, width: 540, height: 960, fps: 30 },
+  { pixelRatio: 1.25, detectorSize: 400, detectionFps: 30, width: 720, height: 1280, fps: 30 },
+  { pixelRatio: 1.5, detectorSize: 480, detectionFps: 30, width: 720, height: 1280, fps: 30 }
 ];
 
 export function createPerformanceController(onChange = () => {}) {

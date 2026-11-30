@@ -5,9 +5,10 @@ Ejecutar desde la raíz del repositorio, con Node.js:
 ```sh
 node tests/performance.cjs
 node tests/lifecycle.cjs
+node tests/tracking.cjs
 node tests/capture.cjs
 ```
 
-Las pruebas usan cámaras, reloj, renderizador y detector simulados. Comprueban la adaptación sostenida de calidad, la cadencia de 30 FPS con pantallas de 60/90/120 Hz, la alternativa sin requestVideoFrameCallback, la exclusión de detecciones simultáneas, la liberación y reactivación de cámara, los permisos de micrófono y la resolución fija por video.
+Las pruebas usan cámaras, reloj, renderizador y detector simulados. Comprueban la adaptación sostenida de calidad, la cadencia de 30 FPS con pantallas de 60/90/120 Hz, la alternativa sin requestVideoFrameCallback, el seguimiento a 30 Hz cuando el detector alcanza, la respuesta del movimiento en un fotograma, la exclusión de detecciones simultáneas, la liberación y reactivación de cámara, los permisos de micrófono y la resolución fija por video.
 
 Para validar rendimiento y compatibilidad reales, probar en Safari/iPhone, Chrome/Android y escritorio: iniciar, mover cabeza y ojos, grabar con audio, revisar, volver a grabar, cambiar cámara y ocultar/restaurar la pestaña. Verificar también con permisos rechazados. Las pruebas simuladas no certifican rendimiento de GPU, codificación ni permisos de cada navegador.

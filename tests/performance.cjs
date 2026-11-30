@@ -10,6 +10,7 @@ function run(seconds, fps, cost = 5, detector = 20) {
 }
 run(3.5, 20); assert.equal(changes.length, 0, 'one slow window must not change quality');
 run(3.5, 20); assert.equal(controller.profile.width, 540);
+assert.equal(controller.profile.detectionFps, 30, 'lower quality must preserve tracking cadence');
 run(7, 30); assert.equal(controller.profile.width, 540, 'recovery must be gradual');
 run(20, 30); assert.equal(controller.profile.pixelRatio, 1.5);
 const copy = controller.profile; copy.width = 1; assert.equal(controller.profile.width, 720);

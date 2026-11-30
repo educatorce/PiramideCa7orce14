@@ -195,7 +195,7 @@ function setup(renderer, pyramid, canvas, video) {
   observer.observe(canvas);
   function render(now) {
     if (target) {
-      const blend = 1 - Math.exp(-Math.max(0, now - previous) / 45);
+      const blend = 1 - Math.exp(-Math.max(0, now - previous) / 15);
       if (!smoothed) smoothed = { ...target };
       for (const k of Object.keys(target)) smoothed[k] += (target[k] - smoothed[k]) * blend;
       mask.visible = true;
