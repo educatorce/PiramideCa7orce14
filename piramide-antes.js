@@ -84,8 +84,8 @@ export function createPyramid(maxAnisotropy) {
   const pupil = new THREE.Group();
   const pm = new THREE.Mesh(new THREE.SphereGeometry(0.6, 24, 12), new THREE.MeshStandardMaterial({ color: 0x15171c, roughness: 0.25 }));
   pm.scale.z = 0.3; pupil.add(pm);
-  const glint = new THREE.Mesh(new THREE.SphereGeometry(0.1, 12, 8), new THREE.MeshBasicMaterial({ color: 0xffffff }));
-  glint.position.set(-0.2, -0.22, 0.14)   /* en la mitad baja de la pupila: la alta queda bajo el párpado */; pupil.add(glint);
+  const glint = new THREE.Mesh(new THREE.SphereGeometry(0.075, 12, 8), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+  glint.position.set(-0.2, -0.22, 0.10)   /* en la mitad baja de la pupila: la alta queda bajo el párpado */; pupil.add(glint);
   pupil.position.copy(pP).addScaledVector(pN, -0.05);
   pupil.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), pN);
   eyeG.add(pupil);
@@ -131,6 +131,8 @@ export function createPyramid(maxAnisotropy) {
     lidGeo.setDrawRange(0, row === rows ? lidGeo.index.count : segments * (6 * row - 3));
     const angle = Math.PI * row / rows;
     rim.visible = row < rows;
+    // Keep the painted highlight inside the lid's volume; hide the pupil at full closure.
+    pupil.visible = row < rows;
     rim.scale.setScalar(radius * Math.sin(angle));
     rim.position.y = radius * Math.cos(angle);
     lidG.rotation.x = -TILT - Math.asin(look.y);
@@ -144,6 +146,7 @@ export function createPyramid(maxAnisotropy) {
   function resetEye() {
     closure = lift = 0;
     look.set(0, 0, 1);
+    pupil.visible = true;
   }
   return { model: grp, updateEye, resetEye };
 }

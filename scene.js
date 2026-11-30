@@ -139,7 +139,7 @@ function expressiveOpening(left, right, samples) {
 }
 
 export async function createScene(canvas, video) {
-  const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: !matchMedia('(pointer: coarse)').matches });
+  const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
   try {
     return setup(renderer, createPyramid(renderer.capabilities.getMaxAnisotropy()), canvas, video);
   } catch (error) {
@@ -149,7 +149,7 @@ export async function createScene(canvas, video) {
 }
 
 function setup(renderer, pyramid, canvas, video) {
-  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, matchMedia('(pointer: coarse)').matches ? 1 : 2));
+  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, matchMedia('(pointer: coarse)').matches ? 1.5 : 2));
   renderer.outputEncoding = THREE.sRGBEncoding;
   const scene = new THREE.Scene();
   const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, .1, 3000);
