@@ -1,5 +1,5 @@
-import { createScene } from './scene.js?v=mic-20261130';
-import { setupCapture } from './capture.js?v=mic-20261130';
+import { createScene } from './scene.js?v=base-20261205';
+import { setupCapture } from './capture.js?v=base-20261205';
 import { createPerformanceController } from './performance.js?v=mic-20261130';
 
 const el = id => document.getElementById(id);
@@ -280,3 +280,4 @@ window.addEventListener('pageshow', event => {
     void resumeCamera();
   }
 });
+

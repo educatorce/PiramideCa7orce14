@@ -1,4 +1,4 @@
-import { cover } from './scene.js?v=mic-20261130';
+import { cover } from './scene.js?v=base-20261205';
 import { openMicrophone } from './microphone.js?v=mic-20261130';
 
 const LIMIT = 10000;
@@ -245,4 +245,5 @@ export function setupCapture({ camera, overlay, render, setReview, notify, getRe
     if (elapsed >= LIMIT) stopRecording();
   };
 }
+
 

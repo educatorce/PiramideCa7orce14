@@ -1,4 +1,4 @@
-import { createPyramid, pyramidProfile } from './piramide-antes.js';
+import { createPyramid, pyramidProfile } from './piramide-antes.js?v=base-20261205';
 
 const MASK_WIDTH_IN_FACE_WIDTHS = 1.95;
 
@@ -233,5 +233,6 @@ function setup(renderer, pyramid, canvas, video) {
     }
   };
 }
+
 
 

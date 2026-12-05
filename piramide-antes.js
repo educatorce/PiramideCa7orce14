@@ -1,12 +1,14 @@
 // Adapted from the exterior pyramid in Antes De (js/piramide.js).
-const B = 12.65, H = 18.7;
+const FIT_B = 12.65, BASE_WIDTH_SCALE = 0.92;
+const B = FIT_B * BASE_WIDTH_SCALE, H = 18.7;
 
 const corners = [[-1,-1],[1,-1],[1,1],[-1,1]];
 
-// Project the shell vertices after yaw and pitch (roll is handled by the caller).
+// Keep the original conservative fitting envelope so automatic face fitting
+// does not undo the 8% narrower shell. Roll is handled by the caller.
 export function pyramidProfile(yaw, pitch) {
   const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
-  const height = H / (2 * B);
+  const height = H / (2 * FIT_B);
   const vertices = [[0, height * cp]];
   for (const [sx,sz] of corners) {
     vertices.push([(cy*sx+sy*sz)/2, sp*(sy*sx-cy*sz)/2]);
@@ -142,7 +144,8 @@ export function createPyramid(maxAnisotropy) {
     pupil.quaternion.setFromUnitVectors(zAxis, pN);
   }
 
-  grp.scale.setScalar(1 / (2 * B));
+  // Normalize against the original base, preserving height and eye proportions.
+  grp.scale.setScalar(1 / (2 * FIT_B));
   function resetEye() {
     closure = lift = 0;
     look.set(0, 0, 1);
@@ -150,3 +153,4 @@ export function createPyramid(maxAnisotropy) {
   }
   return { model: grp, updateEye, resetEye };
 }
+
