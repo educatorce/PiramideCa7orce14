@@ -52,6 +52,16 @@ function harness(withVideoCallbacks, mobile = false, slowInit = false) {
   h.doc.hidden=true;h.events.visibilitychange();assert.ok(h.streams[1].getTracks()[0].stopped);assert.equal(h.raf.size,0);
   h.events.pagehide();h.doc.hidden=false;h.events.visibilitychange();await flush();assert.equal(h.streams.length,3,'resume after visibilitychange and pagehide');
  }
+ const cold = harness(true,true);
+ await cold.start();
+ cold.deferDetection(true);
+ await cold.step(0);
+ for(let i=1;i<=30;i++) await cold.step(i*1000/30);
+ cold.deferDetection(false);
+ cold.finishDetection();
+ await flush();
+ for(let i=31;i<=60;i++) await cold.step(i*1000/30);
+ assert.equal(cold.detections,31,'one second of startup cost must not throttle subsequent frames');
  const h=harness(true);await h.start();h.deferDetection(true);await h.step(0);await h.step(100);assert.equal(h.maxInFlight,1);assert.equal(h.detections,1);
  await h.review(true);await h.review(false);await h.step(200);assert.equal(h.detections,1,'old detector call cannot overlap a new session');h.deferDetection(false);h.finishDetection();await flush();assert.equal(h.detections,1,'inference completion must yield before starting the next call');await h.step(233,false);assert.equal(h.detections,2,'animation fallback consumes the latest waiting image');await h.step(300);assert.equal(h.detections,3);
  h.doc.hidden=true;h.events.visibilitychange();h.deferCamera(true);h.doc.hidden=false;h.events.visibilitychange();await flush();h.doc.hidden=true;h.events.visibilitychange();h.finishCamera();await flush();assert.ok(h.streams.at(-1).getTracks()[0].stopped,'late camera grant must be released');

@@ -1,6 +1,6 @@
 import { createScene } from './scene.js?v=base-20261205';
 import { setupCapture } from './capture.js?v=base-20261205';
-import { createPerformanceController } from './performance.js?v=mic-20261130';
+import { createPerformanceController } from './performance.js?v=tracking-start-2';
 
 const el = id => document.getElementById(id);
 const camera = el('camera'), overlay = el('overlay'), start = el('start');
@@ -11,7 +11,8 @@ const detectorInput = document.createElement('canvas');
 const detectorContext = detectorInput.getContext('2d', { alpha: false });
 let pendingQuality;
 const performanceController = createPerformanceController(profile => { pendingQuality = profile; }, mobile ? 0 : 1);
-let nextRender = 0, nextDetection = 0, detectorCost = 40;
+let nextRender = 0, nextDetection = 0, detectorCost = 0;
+let warmingDetector = true;
 let detectionTimer = null;
 let frameId, videoFrameId, cameraRequest = 0, resumeOnVisible = false;
 let cameraOpening = false;
@@ -25,6 +26,8 @@ function notify(message, temporary = false) {
 function resetTracking() {
   generation++;
   lastTime = -1;
+  detectorCost = 0;
+  warmingDetector = true;
   nextDetection = 0;
   nextRender = 0;
   performanceController.reset();
@@ -76,6 +79,7 @@ function getDetector() {
   detector.onResults(result => {
     if (!active || reviewing || submittedGeneration !== generation) return;
     const points = result.multiFaceLandmarks?.[0];
+    if (points) performanceController.recordFaceUpdate();
     scene.track(points, facing === 'user');
     el('tracking').textContent = 'Mirá a cámara';
     el('tracking').hidden = Boolean(points);
@@ -125,7 +129,12 @@ function detect(now) {
   }).finally(() => {
     busy = false;
     if (requestGeneration === generation) {
-      detectorCost = .8 * detectorCost + .2 * (performance.now() - started);
+      // First inference may initialize the model on this camera session.
+      if (warmingDetector) warmingDetector = false;
+      else {
+        const cost = performance.now() - started;
+        detectorCost = detectorCost ? .8 * detectorCost + .2 * cost : cost;
+      }
     }
     // The next animation/video callback schedules work in another task.
     // Never recurse from a promise: rendering and input must get a turn.
