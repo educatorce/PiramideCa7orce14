@@ -1,4 +1,4 @@
-import { createScene } from './scene.js?v=base-20261205';
+import { cover, createScene } from './scene.js?v=base-20261205';
 import { setupCapture } from './capture.js?v=base-20261205';
 import { createPerformanceController } from './performance.js?v=tracking-start-2';
 
@@ -10,6 +10,7 @@ const mobile = matchMedia('(pointer: coarse)').matches;
 const detectorInput = document.createElement('canvas');
 const detectorContext = detectorInput.getContext('2d', { alpha: false });
 let pendingQuality;
+let pendingTap, submittedCrop;
 const performanceController = createPerformanceController(profile => { pendingQuality = profile; }, mobile ? 0 : 1);
 let nextRender = 0, nextDetection = 0, detectorCost = 0;
 let warmingDetector = true;
@@ -25,6 +26,7 @@ function notify(message, temporary = false) {
 }
 function resetTracking() {
   generation++;
+  pendingTap = null;
   lastTime = -1;
   detectorCost = 0;
   warmingDetector = true;
@@ -78,10 +80,16 @@ function getDetector() {
   detector.setOptions({ maxNumFaces: 1, refineLandmarks: true, minDetectionConfidence: .6, minTrackingConfidence: .6 });
   detector.onResults(result => {
     if (!active || reviewing || submittedGeneration !== generation) return;
-    const points = result.multiFaceLandmarks?.[0];
+    let points = result.multiFaceLandmarks?.[0];
+    if (points && submittedCrop) {
+      const { x, y, scale } = submittedCrop;
+      points = points.map(point => ({
+        ...point, x: x + point.x * scale, y: y + point.y * scale, z: point.z * scale
+      }));
+    }
     if (points) performanceController.recordFaceUpdate();
     scene.track(points, facing === 'user');
-    el('tracking').textContent = 'Mirá a cámara';
+    el('tracking').textContent = 'Mira a la cámara';
     el('tracking').hidden = Boolean(points);
   });
   mesh = detector;
@@ -95,8 +103,11 @@ function getDetector() {
 }
 function detect(now) {
   if (!active || document.hidden || reviewing || !mesh || busy || now < nextDetection - 1 ||
-      camera.readyState < 2 || camera.currentTime === lastTime) return;
+      camera.readyState < 2 || (!pendingTap && camera.currentTime === lastTime)) return;
   busy = true;
+  const crop = pendingTap;
+  pendingTap = null;
+  submittedCrop = crop;
   const requestGeneration = generation;
   submittedGeneration = requestGeneration;
   lastTime = camera.currentTime;
@@ -118,7 +129,13 @@ function detect(now) {
   // A rejection or synchronous canvas/detector error must release the busy flag.
   Promise.resolve().then(() => {
     if (requestGeneration !== generation) return;
-    detectorContext.drawImage(camera, 0, 0, w, h);
+    if (crop) {
+      const vw = camera.videoWidth, vh = camera.videoHeight;
+      detectorContext.drawImage(camera, crop.x * vw, crop.y * vh,
+        crop.scale * vw, crop.scale * vh, 0, 0, w, h);
+    } else {
+      detectorContext.drawImage(camera, 0, 0, w, h);
+    }
     return detector.send({ image: detectorInput });
   }).catch(() => {
     if (requestGeneration !== generation) return;
@@ -253,6 +270,25 @@ start.onclick = async () => {
     showIntro(message);
   }
 };
+el('live').onclick = event => {
+  if (!active || reviewing || event.target.closest('button') ||
+      !camera.videoWidth || !camera.videoHeight) return;
+  const bounds = camera.getBoundingClientRect();
+  if (!bounds.width || !bounds.height) return;
+  const frame = cover(camera.videoWidth, camera.videoHeight, bounds.width, bounds.height);
+  const screenX = event.clientX - bounds.left;
+  const x = ((facing === 'user' ? bounds.width - screenX : screenX) - frame.x) / frame.width;
+  const y = (event.clientY - bounds.top - frame.y) / frame.height;
+  const scale = .65;
+  pendingTap = {
+    x: Math.max(0, Math.min(1 - scale, x - scale / 2)),
+    y: Math.max(0, Math.min(1 - scale, y - scale / 2)),
+    scale
+  };
+  nextDetection = 0;
+  scheduleDetection();
+};
+
 el('switch').onclick = async () => {
   const previous = facing;
   el('switch').disabled = el('shutter').disabled = true;
